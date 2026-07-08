@@ -1,0 +1,115 @@
+#include "MenuMgrPage.h"
+#include "Service/MenuService.h"
+#include <QStandardItem>
+#include <QModelIndex>
+
+MenuMgrPage::MenuMgrPage(QWidget* parent)
+	: QWidget(parent)
+	, ui(new Ui::MenuMgrPageClass())
+	,m_model(new QStandardItemModel(this))
+{
+	ui->setupUi(this);
+	ui->MenuView->setModel(m_model);
+	ui->MenuView->setAnimated(true);
+	ui->MenuView->setEditTriggers(QTreeView::NoEditTriggers);
+	ui->MenuView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
+
+	m_model->setHorizontalHeaderLabels({
+		"ID","名称","权限","父ID","菜单类型","是否为外链(1是/0否)","是否可见(1是/0否)","是否激活(1是/0否)","路径"
+		});
+
+	connect(ui->MenuView, &QTreeView::expanded, this, [this](const QModelIndex& index) {
+		if (!index.isValid()) return;
+		QModelIndex firstChild = ui->MenuView->model()->index(0, 0, index);
+		if (firstChild.isValid()) {
+			ui->MenuView->scrollTo(firstChild, QAbstractItemView::PositionAtTop);
+		}
+		else {
+			// 如果没有子列，确保展开的父项至少可见
+			ui->MenuView->scrollTo(index, QAbstractItemView::PositionAtTop);
+		}
+		});
+
+}
+
+MenuMgrPage::~MenuMgrPage()
+{
+	delete ui;
+}
+
+
+static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
+	QList<QStandardItem*> itemlist;
+	itemlist.append(new QStandardItem(QString::number(menu->function_id)));
+	itemlist.append(new QStandardItem(menu->function_name));
+	itemlist.append(new QStandardItem(menu->perms));
+	itemlist.append(new QStandardItem(QString::number(menu->parent_id)));
+	itemlist.append(new QStandardItem(menu->menu_type));
+	itemlist.append(new QStandardItem(QString::number(menu->is_frame)));
+	itemlist.append(new QStandardItem(QString::number(menu->is_visible)));
+	itemlist.append(new QStandardItem(QString::number(menu->is_active)));
+	//itemlist.append(new QStandardItem(menu->path));
+	auto pathItem = new QStandardItem(menu->path);
+	// 为路径列设置 tooltip，保证可查看完整地址
+	pathItem->setToolTip(menu->path);
+	itemlist.append(pathItem);
+
+
+	return itemlist;
+
+}
+
+static void recursionFn(const QList<std::shared_ptr<Menu>>& menus, QStandardItem* parentItem) {
+		for (auto& menu : menus) {
+			auto items= GetMenuItem(menu);
+			recursionFn(menu->children, items.first());
+            parentItem->appendRow(items);
+		}
+}
+
+void MenuMgrPage::on_searchBtn_clicked()
+{
+	if (m_model->rowCount() > 0) {
+		m_model->removeRows(0, m_model->rowCount());
+	}
+	
+	auto menuService = MenuService::instance();
+	QList<std::shared_ptr<Menu>> menuList;
+	if(ui->comboBox->currentIndex()==0)
+		menuList=menuService->SearchMenu(ui->searchbox->text());
+	else {
+		menuList=menuService->SearchMenu(ui->searchbox->text(), ui->comboBox->currentIndex()-1);
+	}
+       
+	for (auto& menu : menuList) {
+		auto item= GetMenuItem(menu);
+        recursionFn(menu->children, item.first());
+		m_model->appendRow(item);
+	}
+}
+
+void MenuMgrPage::on_Exploded_clicked(bool checked)
+{
+	if(checked)
+		ui->MenuView->expandAll();
+	else
+        ui->MenuView->collapseAll();
+}
+
+void MenuMgrPage::on_Add_clicked()
+{
+}
+
+void MenuMgrPage::on_Renovate_clicked()
+{
+	on_searchBtn_clicked();
+
+}
+
+void MenuMgrPage::on_ResetBtn_clicked()
+{
+	ui->searchbox->clear();
+	ui->comboBox->setCurrentIndex(0);
+}
+
+

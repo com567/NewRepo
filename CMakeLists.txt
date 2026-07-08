@@ -35,9 +35,16 @@ set(PROJECT_SOURCES
     Module/Login/LoginPage.h
     Module/Login/LoginPage.cpp
 
-    Module/FunctionMenu/MenuMgrPage.h
-    Module/FunctionMenu/MenuMgrPage.cpp
-    Module/FunctionMenu/MenuMgrPage.ui
+    Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h
+    Module/FunctionMenu/MenuMgrPage/MenuMgrPage.cpp
+    Module/FunctionMenu/MenuMgrPage/MenuMgrPage.ui
+    Module/FunctionMenu/UserManagement/UserManagement.h
+    Module/FunctionMenu/UserManagement/UserManagement.cpp
+    Module/FunctionMenu/UserManagement/UserManagement.ui
+    Module/FunctionMenu/Replenishing/Replenishing.h
+    Module/FunctionMenu/Replenishing/Replenishing.cpp
+    Module/FunctionMenu/Replenishing/Replenishing.ui
+
 
     Module/Home/Home.h
     Module/Home/Home.cpp

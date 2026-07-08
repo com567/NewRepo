@@ -1,11 +1,16 @@
-#include "Module/FunctionMenu/MenuMgrPage.h"
+#include "Module/FunctionMenu/UserManagement/UserManagement.h"
+#include "Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h"
+#include "Module/FunctionMenu/Replenishing/Replenishing.h"
 #include "Personallnfo/PersonallnfoPage.h"
 #include "Common/Utils/StringUtils.h"
 #include "Service/MenuService.h"
 #include "Common/Utils/Utils.h"
 #include "MainWindow.h"
+
 #include <QDesktopServices>
 #include <QMenu>
+
+
 HomePage::HomePage(QWidget *parent)
 	: QWidget(parent)
 	, ui(new Ui::HomePageClass())
@@ -96,19 +101,19 @@ void HomePage::setCurrentPage(const QString& path, const QString& title)
     if (path.isEmpty()||title.isEmpty())return;
 	auto page=new QWidget;
 	switch (Utils::OptionHash(qPrintable(path))) {
-		case Utils::OptionHash("/system/1/com"):
-			//page=addPage<Home>(title);
+		case Utils::OptionHash("/system/Replenishing"):
+			page=addPage<Replenishing>(title);
 			break;
 		case Utils::OptionHash("/system/management/user"):
-			page=addPage<MenuMgrPage>(title);
+			page=addPage<UserManagement>(title);
 			break;
-		case Utils::OptionHash("/system/2/com"):
-            page=addPage<QWidget>(title);
+		case Utils::OptionHash("/system/management/menu"):
+            page=addPage<MenuMgrPage>(title);
 			break;
-		case Utils::OptionHash("/system/3/com"):
+		case Utils::OptionHash("/system/3"):
 			page=addPage<QWidget>(title);
 			break;
-		case Utils::OptionHash("/system/4/com"):
+		case Utils::OptionHash("/system/4"):
 			page=addPage<QWidget>(title);
 			break;
 		default:

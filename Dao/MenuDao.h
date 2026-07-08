@@ -10,6 +10,10 @@ class MenuDao :public Singleton<MenuDao>
 {
 	friend class Singleton<MenuDao>;
 public:
-	QList<std::shared_ptr<Menu>> GetMenuList(const QSqlDatabase&con=getConnection());
+	QList<std::shared_ptr<Menu>> GetMenuList(const QSqlDatabase& con = getConnection());
+	QList<std::shared_ptr<Menu>> GetMenuTree(const QSqlDatabase&con=getConnection());
+	QList<std::shared_ptr<Menu>> GetMenuTree(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());
+	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name, const QSqlDatabase& con = getConnection());
+	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name, quint8 is_frame, const QSqlDatabase& con = getConnection());
 };
 

@@ -20,7 +20,9 @@ public:
 public slots:
 	void on_ResetBtn_clicked();
 	void on_searchBtn_clicked();
-
+	void on_Exploded_clicked(bool checked);
+	void on_Add_clicked();
+	void on_Renovate_clicked();
 
 private:
 	Ui::MenuMgrPageClass *ui;

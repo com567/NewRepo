@@ -104,17 +104,12 @@
            </item>
            <item>
             <property name="text">
-             <string>在线</string>
+             <string>内链</string>
             </property>
            </item>
            <item>
             <property name="text">
-             <string>离线</string>
-            </property>
-           </item>
-           <item>
-            <property name="text">
-             <string>封禁</string>
+             <string>外链</string>
             </property>
            </item>
           </widget>
@@ -166,6 +161,12 @@ color: rgb(255, 255, 255);</string>
           <widget class="QPushButton" name="Exploded">
            <property name="text">
             <string>展开/折叠</string>
+           </property>
+           <property name="checkable">
+            <bool>true</bool>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
            </property>
           </widget>
          </item>

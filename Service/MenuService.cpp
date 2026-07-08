@@ -8,15 +8,40 @@ QList<std::shared_ptr<Menu>> MenuService::GetMenuList()
 	return MenuDao::instance()->GetMenuList();
 }
 
-QList<std::shared_ptr<Menu>> MenuService::GetMenuTree()
+QList<std::shared_ptr<Menu>> MenuService::GetMenuTree(const std::shared_ptr<Menu>& menu)
 {
-	auto menus = MenuDao::instance()->GetMenuList();
+	auto menus = MenuDao::instance()->GetMenuTree(menu);
 	return setChild(menus, 0);
+}
+
+QList<std::shared_ptr<Menu>> MenuService::SearchMenu(const QString& name)
+{
+	auto menus = MenuDao::instance()->SearchMenu(name);
+	if (menus.size() == 0||menus.size()==1)return menus;
+	auto parent_id = menus[0]->parent_id;
+	
+	for (size_t i = 1; i < menus.size(); i++) {
+		parent_id = menus[i]->parent_id < parent_id ? menus[i]->parent_id : parent_id;
+	}
+	return setChild(menus, parent_id);
+}
+
+QList<std::shared_ptr<Menu>> MenuService::SearchMenu(const QString& name, quint8 is_frame)
+{
+	auto menus = MenuDao::instance()->SearchMenu(name, is_frame);
+	if (menus.size() == 0 || menus.size() == 1)return menus;
+	auto parent_id= menus[0]->parent_id;
+    
+	for (size_t i = 1; i < menus.size(); i++) {
+		parent_id= menus[i]->parent_id<parent_id ? menus[i]->parent_id : parent_id;
+	}
+	return setChild(menus, parent_id);
 }
 
 QList<std::shared_ptr<RouterVo>> MenuService::GetRouters()
 {
-	return BuildMenus(GetMenuTree());
+	auto menus = MenuDao::instance()->GetMenuTree();
+	return BuildMenus(setChild(menus,0));
 }
 
 QList<std::shared_ptr<RouterVo>> MenuService::BuildMenus(const QList<std::shared_ptr<Menu>>& menus)
@@ -102,18 +127,11 @@ void MenuService::recursionFn(const QList<std::shared_ptr<Menu>>& menus, const s
 		for (auto& menu : children) {
 			if (is_Child(menus, menu)) {
 				recursionFn(menus, menu);
-				
 			}
 		}
 	parent->children = children;
 }
 
-//std::shared_ptr<Menu> MenuService::getParent(const std::shared_ptr<Menu>& menu)
-//{
-//	if (!is_Perm(menu))
-//		return nullptr;
-//	//return MenuDao::instance()->GetMenuById(menu->parent_id);
-//}
 
 bool MenuService::is_Perm(const std::shared_ptr<Menu>& parent)
 {
