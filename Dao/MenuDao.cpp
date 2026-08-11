@@ -114,3 +114,43 @@ QList<std::shared_ptr<Menu>> MenuDao::SearchMenu(const QString& name, quint8 is_
 
 	return menuList;
 }
+
+std::shared_ptr<Menu> MenuDao::NameSearch(const QString& name, const QSqlDatabase& con)
+{
+	if (name.isEmpty())return nullptr;
+	QSqlQuery query(con);
+    query.prepare("SELECT * FROM Function_menu WHERE function_name = ?");
+    query.bindValue(0, name);
+	if (!query.exec()) {
+        qDebug() << "MenuDao::GetMenuTree error:" << query.lastError().text();
+		return {};
+	}
+	if (!query.next()) {
+		return {};
+	}
+	auto menu = orm::mysql::menu::from(query);
+	return menu;
+}
+
+bool MenuDao::insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
+{
+	if (!menu)
+		return false;
+    QSqlQuery query(con);
+	query.prepare("INSERT INTO Function_menu (function_name, parent_id, order_num, path, component ,is_frame, menu_type,is_visible,is_active,perms) VALUES (?,?,?,?,?,?,?,?,?,?)");
+    query.bindValue(0, menu->function_name);
+    query.bindValue(1, menu->parent_id);
+    query.bindValue(2, menu->order_num);
+    query.bindValue(3, menu->path);
+    query.bindValue(4, menu->component);
+    query.bindValue(5, menu->is_frame);
+    query.bindValue(6, menu->menu_type);
+    query.bindValue(7, menu->is_visible);
+    query.bindValue(8, menu->is_active);
+    query.bindValue(9, menu->perms);
+	if (!query.exec()) {
+		qDebug() << query.lastError();
+    	return false;
+	}
+	return true;
+}

@@ -21,7 +21,14 @@ std::shared_ptr<User> UserService::searchUser_name(const QString& name )
 
 std::shared_ptr<User> UserService::searchNick_name(const QString& nick_name )
 {
-	if (nick_name.size() == 0 || nick_name.size() > 36)return nullptr;
+	if (nick_name.size() > 36) {
+		throw std::runtime_error("昵称过长");
+		return nullptr;
+	}
+	else if (nick_name.size() == 0) {
+		throw std::runtime_error("昵称为空");
+		return nullptr;
+	}
 
 	return userService->searchNick_name(nick_name);
 }

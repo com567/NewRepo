@@ -72,13 +72,13 @@ NotifyTipBox::NotifyTipBox(Message_type type,qint32 delay,QWidget* parent)
 }
 
 NotifyTipBox::NotifyTipBox(IconType type, QString call_word, QWidget* parent)
-	:NotifyTipBox(Login_failure,1500,parent)
+	:NotifyTipBox(Login_failure,1800,parent)
 {
 	seticonType(type, call_word);
 }
 
 NotifyTipBox::NotifyTipBox(Message_type type,QWidget* parent)
-	:NotifyTipBox(type,1500,parent)
+	:NotifyTipBox(type,1800,parent)
 {
 
 }

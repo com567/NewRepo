@@ -38,6 +38,9 @@ set(PROJECT_SOURCES
     Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h
     Module/FunctionMenu/MenuMgrPage/MenuMgrPage.cpp
     Module/FunctionMenu/MenuMgrPage/MenuMgrPage.ui
+    Module/FunctionMenu/MenuMgrPage/MenuAddDlg.h
+    Module/FunctionMenu/MenuMgrPage/MenuAddDlg.cpp
+    Module/FunctionMenu/MenuMgrPage/MenuAddDlg.ui
     Module/FunctionMenu/UserManagement/UserManagement.h
     Module/FunctionMenu/UserManagement/UserManagement.cpp
     Module/FunctionMenu/UserManagement/UserManagement.ui
@@ -73,13 +76,15 @@ set(PROJECT_SOURCES
     Common/Widgets/AvatarChoose/AvatarChooseBox.cpp
     Common/Widgets/NavigationMenu/Navigation.cpp
     Common/Widgets/NavigationMenu/Navigation.h
-    Common/Widgets/MsgBox.h
-    Common/Widgets/MsgBox.cpp
-    Common/Widgets/MsgBox.ui
+    Common/Widgets/MsgBox/MsgBox.h
+    Common/Widgets/MsgBox/MsgBox.cpp
+    Common/Widgets/MsgBox/MsgBox.ui
     Common/Widgets/ComboBox.h
     Common/Widgets/ComboBox.cpp
     Common/Widgets/HoverButton.h
     Common/Widgets/HoverButton.cpp
+    Common/Widgets/StandardItemModel.h
+    Common/Widgets/StandardItemModel.cpp
 
     Common/Utils/StringUtils.h
     Common/Utils/StringUtils.cpp

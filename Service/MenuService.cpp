@@ -8,6 +8,12 @@ QList<std::shared_ptr<Menu>> MenuService::GetMenuList()
 	return MenuDao::instance()->GetMenuList();
 }
 
+QList<std::shared_ptr<Menu>> MenuService::GetMenuTree()
+{
+	auto menus = MenuDao::instance()->GetMenuList();
+	return setChild(menus, 0);
+}
+
 QList<std::shared_ptr<Menu>> MenuService::GetMenuTree(const std::shared_ptr<Menu>& menu)
 {
 	auto menus = MenuDao::instance()->GetMenuTree(menu);
@@ -36,6 +42,34 @@ QList<std::shared_ptr<Menu>> MenuService::SearchMenu(const QString& name, quint8
 		parent_id= menus[i]->parent_id<parent_id ? menus[i]->parent_id : parent_id;
 	}
 	return setChild(menus, parent_id);
+}
+
+std::shared_ptr<Menu> MenuService::NameSearch(const QString& name)
+{
+    if (name.isEmpty()) {
+        // 保持与现有行为一致：不要抛异常，返回空指针
+        return nullptr;
+    }
+
+    // 优先使用 DAO 提供的单条查找接口（精确匹配）
+    auto menu = MenuDao::instance()->NameSearch(name);
+    if (menu) return menu;
+
+    // 退而求其次：模糊/多条查找，取第一个结果前务必检查非空
+    auto list = MenuDao::instance()->SearchMenu(name);
+    if (list.isEmpty()) return nullptr;
+    return list.front();
+}
+
+bool MenuService::insertMenu(const std::shared_ptr<Menu>& menu)
+{
+	if (!menu) {
+        throw std::runtime_error("menu is null");
+	}
+	else if (NameSearch(menu->function_name)) {
+		throw std::runtime_error("菜单名称已存在");
+	}
+	return MenuDao::instance()->insertMenu(menu);
 }
 
 QList<std::shared_ptr<RouterVo>> MenuService::GetRouters()

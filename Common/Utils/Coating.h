@@ -1,6 +1,5 @@
 #pragma once
 #include "Common/Base/Singleton.hpp"
-
 #include <QWidget>
 
 //遮蔽层
@@ -28,9 +27,8 @@ protected:
 private:
 	QWidget* m_viewPort{};
 	QWidget* m_popWidget{};
-	QWidgetSet m_widgetSet;
-	QColor m_backgroundColor{122,122,122,255};
-	//防止出现重复添加
-	void addWidget(QWidget*w);
+	
+	QColor m_backgroundColor{122,122,122,120};
+	void onResize();
 };
 

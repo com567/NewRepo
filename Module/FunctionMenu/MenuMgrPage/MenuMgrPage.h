@@ -4,6 +4,8 @@
 #include "ui_MenuMgrPage.h"
 #include <QStandardItemModel>
 
+class MenuAddDlg;
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MenuMgrPageClass; };
 QT_END_NAMESPACE
@@ -27,5 +29,8 @@ public slots:
 private:
 	Ui::MenuMgrPageClass *ui;
 	QStandardItemModel* m_model{};
+	MenuAddDlg* m_addDlg{};
+
+	int Default_line_Height{25};
 };
 

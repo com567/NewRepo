@@ -1,20 +1,21 @@
 #include "Service/UserService.h"
+#include "Common/Utils/Coating.h"
 #include "Common/Utils/Utils.h"
 #include "PersonallnfoPage.h"
 #include "Domain/Entity/User.hpp"
 #include <QCalendarWidget>
 #include <QPainter>
 #include <QBuffer>
-#include <QThread>
 
 PersonallnfoPage::PersonallnfoPage(QWidget* parent)
 	: QWidget(parent)
 	, ui(new Ui::PersonallnfoPageClass())
 {
 	ui->setupUi(this);
-	//qDebug() << __FUNCTION__;
 	Utils::setDropShadow(this);
-	NotifyTipManager::instance()->setViewPort(ui->Function_zone);
+	//NotifyTipManager::instance()->setViewPort(ui->Function_zone);
+
+	Coating::instance()->setViewPort(this);
 
 	setWindowFlag(Qt::FramelessWindowHint);
 	setAttribute(Qt::WA_TranslucentBackground);
@@ -128,9 +129,9 @@ void PersonallnfoPage::resizeEvent(QResizeEvent* event)
 
 void PersonallnfoPage::on_avatar_clicked() {
 	if (m_avatarChoose) {
-        m_avatarChoose->close();
+        m_avatarChoose->hide();
 	}
-	m_avatarChoose=new AvatarChoose(this);
+	m_avatarChoose=new AvatarChoose;
 	auto user = ContextHolder::instance()->getSelf();
 	if(!user||m_avatarChoose==nullptr)return;
 	connect(m_avatarChoose, &AvatarChoose::sig_avatar_affirm,this,
@@ -138,14 +139,9 @@ void PersonallnfoPage::on_avatar_clicked() {
 				setAvatar(pix);
 				QBuffer buffer;
 				if(!pix.save(&buffer, "jpg"))return;
-				auto tread = QThread::create([id=user->id,data=buffer.data()] {
-					UserService::instance()->modify_avatar(id,data);
-				});
-				tread->start();
-				tread->wait();
+				UserService::instance()->modify_avatar(user->id,buffer.data());
 		});
-
-	m_avatarChoose->showMaximized();
+	Coating::instance()->popup(m_avatarChoose);
 	
 }
 

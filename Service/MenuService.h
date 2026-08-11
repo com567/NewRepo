@@ -6,10 +6,14 @@ class MenuService :public Singleton<MenuService>
 	friend class Singleton<MenuService>;
 public:
 	QList<std::shared_ptr<Menu>> GetMenuList();
+	QList<std::shared_ptr<Menu>> GetMenuTree();
 	QList<std::shared_ptr<Menu>> GetMenuTree(const std::shared_ptr<Menu>& menu);
 
 	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name);
 	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name, quint8 is_frame);
+
+	std::shared_ptr<Menu> NameSearch(const QString& name);
+	bool insertMenu(const std::shared_ptr<Menu>& menu);
 
 	QList<std::shared_ptr<RouterVo>> GetRouters();
 private:

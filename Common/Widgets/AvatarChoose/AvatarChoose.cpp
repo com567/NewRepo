@@ -29,8 +29,7 @@ AvatarChoose::AvatarChoose(QWidget *parent)
 				// 发射按 const QPixmap& 的信号（已在头文件修改）
 				emit sig_avatar_affirm(p);
 			}
-			this->close();
-			this->deleteLater();
+			this->hide();
 		});
 }
 

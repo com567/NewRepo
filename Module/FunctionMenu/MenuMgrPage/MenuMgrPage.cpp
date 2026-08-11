@@ -1,5 +1,7 @@
-#include "MenuMgrPage.h"
+#include "Common/Utils/Coating.h"
 #include "Service/MenuService.h"
+#include "MenuMgrPage.h"
+#include "MenuAddDlg.h"
 #include <QStandardItem>
 #include <QModelIndex>
 
@@ -14,10 +16,11 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	ui->MenuView->setEditTriggers(QTreeView::NoEditTriggers);
 	ui->MenuView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
 
-	m_model->setHorizontalHeaderLabels({
-		"ID","名称","权限","父ID","菜单类型","是否为外链(1是/0否)","是否可见(1是/0否)","是否激活(1是/0否)","路径"
-		});
+	Coating::instance()->setViewPort(this);
 
+	m_model->setHorizontalHeaderLabels({
+		"ID","名称","权限","父ID","菜单类型","是否为外链(1是/0否)","是否可见(1是/0否)","菜单状态","路径"
+		});
 	connect(ui->MenuView, &QTreeView::expanded, this, [this](const QModelIndex& index) {
 		if (!index.isValid()) return;
 		QModelIndex firstChild = ui->MenuView->model()->index(0, 0, index);
@@ -53,7 +56,6 @@ static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
 	// 为路径列设置 tooltip，保证可查看完整地址
 	pathItem->setToolTip(menu->path);
 	itemlist.append(pathItem);
-
 
 	return itemlist;
 
@@ -96,9 +98,15 @@ void MenuMgrPage::on_Exploded_clicked(bool checked)
         ui->MenuView->collapseAll();
 }
 
+
+
 void MenuMgrPage::on_Add_clicked()
 {
+	m_addDlg = new MenuAddDlg;
+	m_addDlg->setMenus(MenuService::instance()->GetMenuTree());
+    Coating::instance()->popup(m_addDlg);
 }
+
 
 void MenuMgrPage::on_Renovate_clicked()
 {

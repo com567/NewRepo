@@ -1,6 +1,6 @@
+#include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Widgets/ClickLabel.h"
 #include "Common/Utils/StringUtils.h"
-#include "Common/Widgets/MsgBox.h"
 #include "ContextHolder.h"
 #include "MainWindow.h"
 #include <QPainter>
