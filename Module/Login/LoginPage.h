@@ -4,6 +4,7 @@
 #include "Common/Config/Config.h"
 #include "ui_LoginPage.h"
 #include <QPushButton>
+#include <QHash>
 
 
 
@@ -40,7 +41,7 @@ private:
     Ui::LoginPageClass *ui;
     CaptchaMaker m_Maker;
     std::unique_ptr<Config>config{Config::instance()};
-    QPair<QString, QString>verificationCode{"",""};
+    QHash<ClickLabel*, QPair<QString, QString>>m_codes;
     QPair<QString, QString>new_used_password{ "","" };
     QString copy;
     QWidget* widget;

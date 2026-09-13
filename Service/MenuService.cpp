@@ -69,6 +69,27 @@ bool MenuService::insertMenu(const std::shared_ptr<Menu>& menu)
 	else if (NameSearch(menu->function_name)) {
 		throw std::runtime_error("菜单名称已存在");
 	}
+
+	// 按等级确定ID段位：一级1~50，二级51~250，三级251+
+	quint32 lo, hi;
+	if (menu->parent_id == 0) {
+		lo = UserConstant::ID_RANGE_LEVEL1_MIN;
+		hi = UserConstant::ID_RANGE_LEVEL1_MAX;
+	}
+	else {
+		auto parent = MenuDao::instance()->GetMenuById(menu->parent_id);
+		if (!parent)
+			throw std::runtime_error("父菜单不存在");
+		if (parent->parent_id == 0) {
+			lo = UserConstant::ID_RANGE_LEVEL2_MIN;
+			hi = UserConstant::ID_RANGE_LEVEL2_MAX;
+		}
+		else {
+			lo = UserConstant::ID_RANGE_LEVEL3_MIN;
+			hi = UserConstant::ID_RANGE_LEVEL3_MAX;
+		}
+	}
+	menu->function_id = MenuDao::instance()->NextFreeId(lo, hi);
 	return MenuDao::instance()->insertMenu(menu);
 }
 

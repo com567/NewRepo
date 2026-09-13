@@ -219,7 +219,17 @@ color: rgb(255, 255, 255);</string>
           <number>0</number>
          </property>
          <item>
-          <widget class="QTreeView" name="MenuView"/>
+          <widget class="QTreeView" name="MenuView">
+           <property name="styleSheet">
+            <string notr="true">QTreeView QHeaderView::section {
+    border: none;
+    border-bottom: 1px solid rgb(223, 230, 236);
+    background-color: rgb(248, 248, 249);
+    font: bold 10pt;
+    height: 50px;
+}</string>
+           </property>
+          </widget>
          </item>
         </layout>
        </widget>

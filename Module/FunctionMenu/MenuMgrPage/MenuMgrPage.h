@@ -26,6 +26,9 @@ public slots:
 	void on_Add_clicked();
 	void on_Renovate_clicked();
 
+protected:
+	void showEvent(QShowEvent* event) override;
+
 private:
 	Ui::MenuMgrPageClass *ui;
 	QStandardItemModel* m_model{};

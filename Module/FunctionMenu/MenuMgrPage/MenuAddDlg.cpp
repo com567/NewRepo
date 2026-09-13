@@ -7,6 +7,7 @@
 #include <QStandardItemModel>
 #include <QHeaderView>
 #include <QTreeView>
+#include <exception>
 
 MenuAddDlg::MenuAddDlg(QWidget *parent)
 	: QWidget(parent)
@@ -103,15 +104,18 @@ void MenuAddDlg::on_define_clicked()
 	menu->is_visible=ui->is_show->isChecked() ? 0 : 1;
 	menu->is_active=ui->MenuStatus_0->isChecked() ? 0 : 1;
 
-	
-	if (MenuService::instance()->insertMenu(menu)) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Success, "添加成功");
-		this->close();
+	try {
+		if (MenuService::instance()->insertMenu(menu)) {
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Success, QString("添加成功，ID:%1").arg(menu->function_id));
+			this->close();
+		}
+		else
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "添加失败");
 	}
-		
-	else
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error,"添加失败");
-	
+	catch (const std::exception& e) {
+		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, e.what());
+	}
+
 }
 
 void MenuAddDlg::on_Previous_clicked()

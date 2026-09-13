@@ -1,11 +1,16 @@
 #pragma once
 
 #include <QWidget>
+#include <QPointer>
 #include "ui_Replenishing.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class ReplenishingClass; };
 QT_END_NAMESPACE
+
+class QAbstractButton;
+class QButtonGroup;
+class PayDlg;
 
 class Replenishing : public QWidget
 {
@@ -15,7 +20,16 @@ public:
 	Replenishing(QWidget *parent = nullptr);
 	~Replenishing();
 
-private:
-	Ui::ReplenishingClass *ui;
-};
+private slots:
+	void onAmountClicked(QAbstractButton* button);
 
+protected:
+	void showEvent(QShowEvent* event) override;
+
+private:
+	void clearSelection();
+	Ui::ReplenishingClass *ui;
+	QButtonGroup* m_group{};
+	quint32 m_selectedAmount{ 0 };
+	QPointer<PayDlg> m_payDlg;
+};

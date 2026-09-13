@@ -1,5 +1,7 @@
 #include "MenuDao.h"
 #include "Dao/DatabaseMap.h"
+#include <limits>
+#include <stdexcept>
 
 QList<std::shared_ptr<Menu>> MenuDao::GetMenuList(const QSqlDatabase& con)
 {
@@ -132,22 +134,67 @@ std::shared_ptr<Menu> MenuDao::NameSearch(const QString& name, const QSqlDatabas
 	return menu;
 }
 
+std::shared_ptr<Menu> MenuDao::GetMenuById(quint32 id, const QSqlDatabase& con)
+{
+	QSqlQuery query(con);
+	query.prepare("SELECT * FROM Function_menu WHERE function_id = ?");
+	query.bindValue(0, id);
+	if (!query.exec()) {
+		qDebug() << "MenuDao::GetMenuById error:" << query.lastError().text();
+		return {};
+	}
+	if (!query.next()) {
+		return {};
+	}
+	return orm::mysql::menu::from(query);
+}
+
+quint32 MenuDao::NextFreeId(quint32 lo, quint32 hi, const QSqlDatabase& con)
+{
+	QSqlQuery query(con);
+	query.prepare("SELECT function_id FROM Function_menu WHERE function_id BETWEEN ? AND ? ORDER BY function_id");
+	query.bindValue(0, lo);
+	query.bindValue(1, hi);
+	if (!query.exec()) {
+		qDebug() << "MenuDao::NextFreeId error:" << query.lastError().text();
+		throw std::runtime_error("菜单ID查询失败");
+	}
+
+	// 在段内找第一个空洞ID
+	quint32 expected = lo;
+	while (query.next()) {
+		quint32 id = query.value(0).toUInt();
+		if (id > expected) {
+			return expected;
+		}
+		if (id == std::numeric_limits<quint32>::max()) {
+			throw std::runtime_error("该等级菜单ID已满");
+		}
+		expected = id + 1;
+	}
+	if (expected > hi) {
+		throw std::runtime_error("该等级菜单ID已满");
+	}
+	return expected;
+}
+
 bool MenuDao::insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
 {
 	if (!menu)
 		return false;
     QSqlQuery query(con);
-	query.prepare("INSERT INTO Function_menu (function_name, parent_id, order_num, path, component ,is_frame, menu_type,is_visible,is_active,perms) VALUES (?,?,?,?,?,?,?,?,?,?)");
-    query.bindValue(0, menu->function_name);
-    query.bindValue(1, menu->parent_id);
-    query.bindValue(2, menu->order_num);
-    query.bindValue(3, menu->path);
-    query.bindValue(4, menu->component);
-    query.bindValue(5, menu->is_frame);
-    query.bindValue(6, menu->menu_type);
-    query.bindValue(7, menu->is_visible);
-    query.bindValue(8, menu->is_active);
-    query.bindValue(9, menu->perms);
+	query.prepare("INSERT INTO Function_menu (function_id,function_name, parent_id, order_num, path, component ,is_frame, menu_type,is_visible,is_active,perms) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+    query.bindValue(0, menu->function_id);
+    query.bindValue(1, menu->function_name);
+    query.bindValue(2, menu->parent_id);
+    query.bindValue(3, menu->order_num);
+    query.bindValue(4, menu->path);
+    query.bindValue(5, menu->component);
+    query.bindValue(6, menu->is_frame);
+    query.bindValue(7, menu->menu_type);
+    query.bindValue(8, menu->is_visible);
+    query.bindValue(9, menu->is_active);
+    query.bindValue(10, menu->perms);
 	if (!query.exec()) {
 		qDebug() << query.lastError();
     	return false;

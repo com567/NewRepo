@@ -47,6 +47,9 @@ set(PROJECT_SOURCES
     Module/FunctionMenu/Replenishing/Replenishing.h
     Module/FunctionMenu/Replenishing/Replenishing.cpp
     Module/FunctionMenu/Replenishing/Replenishing.ui
+    Module/FunctionMenu/Replenishing/PayDlg.h
+    Module/FunctionMenu/Replenishing/PayDlg.cpp
+    Module/FunctionMenu/Replenishing/PayDlg.ui
 
 
     Module/Home/Home.h
@@ -83,8 +86,6 @@ set(PROJECT_SOURCES
     Common/Widgets/ComboBox.cpp
     Common/Widgets/HoverButton.h
     Common/Widgets/HoverButton.cpp
-    Common/Widgets/StandardItemModel.h
-    Common/Widgets/StandardItemModel.cpp
 
     Common/Utils/StringUtils.h
     Common/Utils/StringUtils.cpp

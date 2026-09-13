@@ -40,9 +40,9 @@ LoginPage::LoginPage(QWidget *parent)
         [this] {
             Storage_verificationCode(ui->verificationCode_4);
         });
-    ui->verificationCode_4->click();
-    ui->verificationCode_3->click();
-    ui->verificationCode_2->click();
+    Storage_verificationCode(ui->verificationCode_4);
+    Storage_verificationCode(ui->verificationCode_3);
+    Storage_verificationCode(ui->verificationCode_2);
 
 
     ui->User_ID_3->setText(config->getValue("Account/account_number").toString());
@@ -96,7 +96,7 @@ void LoginPage::on_LoginBtn1_clicked()
         return;
     }
 
-    else if (input_verificationCode != verificationCode.second){
+    else if (input_verificationCode != m_codes.value(ui->verificationCode_4).second){
          {
             NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::VerificationCode_error);
             return;
@@ -146,7 +146,7 @@ void LoginPage::on_RegBtn1_clicked()
      }
          
 
-     else if (input_verificationCode != verificationCode.second) {
+     else if (input_verificationCode != m_codes.value(ui->verificationCode_3).second) {
          NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::VerificationCode_error);
          return;
         
@@ -195,7 +195,7 @@ void LoginPage::on_affirm_clicked()
 
      }
 
-     else if (input_verificationCode != verificationCode.second) {
+     else if (input_verificationCode != m_codes.value(ui->verificationCode_2).second) {
          NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::VerificationCode_error);
          return;
 
@@ -207,9 +207,9 @@ void LoginPage::on_affirm_clicked()
 
 void LoginPage::Storage_verificationCode(ClickLabel* label)
 {     
-        verificationCode = m_Maker.createText();     
-        auto pix = m_Maker.createImage(verificationCode.first);
-        label->setPixmap(pix);
+        auto code = m_Maker.createText();
+        label->setPixmap(m_Maker.createImage(code.first));
+        m_codes.insert(label, code);
 }
 
 void LoginPage::paintEvent(QPaintEvent* event)

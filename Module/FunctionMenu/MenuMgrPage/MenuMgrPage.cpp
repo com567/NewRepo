@@ -4,6 +4,7 @@
 #include "MenuAddDlg.h"
 #include <QStandardItem>
 #include <QModelIndex>
+#include <QShowEvent>
 
 MenuMgrPage::MenuMgrPage(QWidget* parent)
 	: QWidget(parent)
@@ -112,6 +113,13 @@ void MenuMgrPage::on_Renovate_clicked()
 {
 	on_searchBtn_clicked();
 
+}
+
+void MenuMgrPage::showEvent(QShowEvent* event)
+{
+	QWidget::showEvent(event);
+	// 每次进入页面自动刷新，添加菜单后新分配的ID立即可见
+	on_searchBtn_clicked();
 }
 
 void MenuMgrPage::on_ResetBtn_clicked()

@@ -18,6 +18,9 @@ public:
 
 	std::shared_ptr<Menu> NameSearch(const QString& name, const QSqlDatabase& con = getConnection());
 
+	std::shared_ptr<Menu> GetMenuById(quint32 id, const QSqlDatabase& con = getConnection());
+	quint32 NextFreeId(quint32 lo, quint32 hi, const QSqlDatabase& con = getConnection());
+
 	bool insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());
 
 };

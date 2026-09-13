@@ -72,7 +72,9 @@ bool Coating::eventFilter(QObject* watched, QEvent* event)
 	{
 		if (!m_popWidget)
 			return false;
-		if (event->type() == QEvent::Close || event->type() == QEvent::Hide) {
+		// 仅在 Hide 时收走遮罩：Close 事件先于弹窗自身的 closeEvent 送达，
+		// 若 closeEvent 忽略关闭（如支付界面离开确认框点"否"），遮罩不应提前摘除
+		if (event->type() == QEvent::Hide) {
 			m_popWidget->installEventFilter(nullptr);
 			m_popWidget->setParent(nullptr);
 			m_popWidget = nullptr;

@@ -1,5 +1,6 @@
 #pragma once
 #include"Common/Config/Config.h"
+#include<iostream>
 #include<QPixmap>
 #include<QString>
 

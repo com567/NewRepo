@@ -6,7 +6,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     QFile file(":/Resources/qss/style.css");
-    if (!file.open(QFile::ReadOnly)) {
+    if (file.open(QFile::ReadOnly)) {
         app.setStyleSheet(file.readAll());
     }
 
