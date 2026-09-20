@@ -1,3 +1,4 @@
+#include "Common/Delegate/MappingDelegate.h"
 #include "Common/Utils/Coating.h"
 #include "Service/MenuService.h"
 #include "MenuMgrPage.h"
@@ -16,6 +17,10 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	ui->MenuView->setAnimated(true);
 	ui->MenuView->setEditTriggers(QTreeView::NoEditTriggers);
 	ui->MenuView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
+	auto mapping = new MappingDelegate(this);
+	mapping->addMapping({ "0","禁用",QColor(255,237,237),QColor(255,73,73),QColor(255,219,219)});
+    mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255)});
+	ui->MenuView->setItemDelegateForColumn(7,mapping);
 
 	Coating::instance()->setViewPort(this);
 

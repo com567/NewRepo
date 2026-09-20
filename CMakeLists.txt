@@ -64,6 +64,8 @@ set(PROJECT_SOURCES
     
     Common/Delegate/NavTreeDelegate.h
     Common/Delegate/NavTreeDelegate.cpp
+    Common/Delegate/MappingDelegate.h
+    Common/Delegate/MappingDelegate.cpp
 
     Common/Notify/NotifyTipBox.h
     Common/Notify/NotifyTipBox.cpp
