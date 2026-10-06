@@ -21,5 +21,8 @@
         <file>Resources/Search.svg</file>
         <file>Resources/search_.svg</file>
         <file>Resources/help.svg</file>
+        <file>Resources/add.svg</file>
+        <file>Resources/delete.svg</file>
+        <file>Resources/update.svg</file>
     </qresource>
 </RCC>

@@ -1,4 +1,5 @@
 #include "Common/Delegate/MappingDelegate.h"
+#include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Utils/Coating.h"
 #include "Service/MenuService.h"
 #include "MenuMgrPage.h"
@@ -16,17 +17,35 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	ui->MenuView->setModel(m_model);
 	ui->MenuView->setAnimated(true);
 	ui->MenuView->setEditTriggers(QTreeView::NoEditTriggers);
+	ui->MenuView->setSelectionMode(QTreeView::NoSelection);
 	ui->MenuView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
-	auto mapping = new MappingDelegate(this);
+
+	auto mapping = new MappingDelegate(ui->MenuView);
 	mapping->addMapping({ "0","禁用",QColor(255,237,237),QColor(255,73,73),QColor(255,219,219)});
     mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255)});
+
+	auto button = new ButtonDelegate(ui->MenuView); 
+	button->addData(QPixmap(":/Resources/add.svg"), "新增");
+	button->addData(QPixmap(":/Resources/update.svg"), "修改");
+	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
+	
+	ui->MenuView->setItemDelegateForColumn(9, button); // 将委托设置到第 10 列（"操作"）
 	ui->MenuView->setItemDelegateForColumn(7,mapping);
 
 	Coating::instance()->setViewPort(this);
 
 	m_model->setHorizontalHeaderLabels({
-		"ID","名称","权限","父ID","菜单类型","是否为外链(1是/0否)","是否可见(1是/0否)","菜单状态","路径"
+		"ID","名称","权限","父ID","菜单类型","是否为外链(1是/0否)","是否可见(1是/0否)","菜单状态","路径","操作"
 		});
+	
+	ui->MenuView->header()->setSectionResizeMode(0, QHeaderView::ResizeMode::Fixed);
+	ui->MenuView->header()->setSectionResizeMode(1, QHeaderView::ResizeMode::Fixed);
+	ui->MenuView->header()->setSectionResizeMode(3, QHeaderView::ResizeMode::Fixed);
+	ui->MenuView->header()->setSectionResizeMode(4, QHeaderView::ResizeMode::Fixed);
+	ui->MenuView->setColumnWidth(0, 150);
+	ui->MenuView->setColumnWidth(1, 100);
+	ui->MenuView->setColumnWidth(3, 80);
+	ui->MenuView->setColumnWidth(4, 100);
 	connect(ui->MenuView, &QTreeView::expanded, this, [this](const QModelIndex& index) {
 		if (!index.isValid()) return;
 		QModelIndex firstChild = ui->MenuView->model()->index(0, 0, index);
@@ -50,12 +69,19 @@ MenuMgrPage::~MenuMgrPage()
 static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
 	QList<QStandardItem*> itemlist;
 	itemlist.append(new QStandardItem(QString::number(menu->function_id)));
+
 	itemlist.append(new QStandardItem(menu->function_name));
+
 	itemlist.append(new QStandardItem(menu->perms));
+
 	itemlist.append(new QStandardItem(QString::number(menu->parent_id)));
+
 	itemlist.append(new QStandardItem(menu->menu_type));
+
 	itemlist.append(new QStandardItem(QString::number(menu->is_frame)));
+
 	itemlist.append(new QStandardItem(QString::number(menu->is_visible)));
+
 	itemlist.append(new QStandardItem(QString::number(menu->is_active)));
 	//itemlist.append(new QStandardItem(menu->path));
 	auto pathItem = new QStandardItem(menu->path);
@@ -63,6 +89,10 @@ static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
 	pathItem->setToolTip(menu->path);
 	itemlist.append(pathItem);
 
+	// 补一列占位，保证“操作”(索引9)在所有行都存在
+	auto opItem = new QStandardItem();
+	opItem->setTextAlignment(Qt::AlignCenter);
+	itemlist.append(opItem);
 	return itemlist;
 
 }
