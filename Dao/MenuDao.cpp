@@ -201,3 +201,18 @@ bool MenuDao::insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 	}
 	return true;
 }
+
+bool MenuDao::DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
+{
+	if (!menu) {
+        return false;
+	}
+	QSqlQuery query(con);
+    query.prepare("DELETE FROM Function_menu WHERE function_id = ?");
+    query.bindValue(0, menu->function_id);
+	if (!query.exec()) {
+		qDebug() << query.lastError();
+    	return true;
+	}
+	return true;
+}

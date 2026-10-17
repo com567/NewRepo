@@ -19,7 +19,7 @@ MsgBox::MsgBox(IconType Type, QWidget* parent)
 	setIconType(m_IconType);
 	connect(ui->CloseBtn, &QToolButton::clicked, this, [this] {this->close(); });
 	connect(ui->whetherBtn, &QDialogButtonBox::rejected, this, [this] {this->hide(); });
-	connect(ui->whetherBtn, &QDialogButtonBox::accepted, this, [this] { });
+	connect(ui->whetherBtn, &QDialogButtonBox::accepted, this, [this] {emit Ok_clicked();this->hide();});
 }
 
 MsgBox::~MsgBox()

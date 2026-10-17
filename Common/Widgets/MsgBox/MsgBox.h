@@ -32,6 +32,8 @@ public:
 protected:
 signals:
 	void Ok_clicked();
+
+
 private:
 	Ui::MsgBoxClass *ui;
 	IconType m_IconType;

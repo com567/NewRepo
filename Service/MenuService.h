@@ -14,6 +14,7 @@ public:
 
 	std::shared_ptr<Menu> NameSearch(const QString& name);
 	bool insertMenu(const std::shared_ptr<Menu>& menu);
+	bool DeleteMenu(const std::shared_ptr<Menu>& menu);
 
 	QList<std::shared_ptr<RouterVo>> GetRouters();
 private:

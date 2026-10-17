@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QStyledItemDelegate>
+#include <QPersistentModelIndex>
 
 class QHeaderView;
 
@@ -9,13 +10,13 @@ class ButtonDelegate : public QStyledItemDelegate
 	Q_OBJECT
 
 public:
-	struct Data {
+	 struct Data {
 		QPixmap icon;
 		QString text;
 		QColor color;
 		QRect rect;
-		int icon_size{10};
-		int text_size{20};
+		int icon_size{12};
+		int text_size{34};
 	};
 
 	ButtonDelegate(QObject* parent = nullptr);
@@ -38,6 +39,8 @@ private:
 	QColor m_defaultColor;
 	int m_spacing;
 	int m_index;
+	int m_hoverIndex{ -1 }; // 当前单元格内被悬停的按钮序号（-1 表示无）
+	QPersistentModelIndex m_hoverModel; // 当前被悬停的单元格（持久索引）
 	QHeaderView* headerView()const;
 	void updateButton(const QRect&rect);
 

@@ -1,5 +1,6 @@
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
+#include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Utils/Coating.h"
 #include "Service/MenuService.h"
 #include "MenuMgrPage.h"
@@ -28,8 +29,31 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	button->addData(QPixmap(":/Resources/add.svg"), "新增");
 	button->addData(QPixmap(":/Resources/update.svg"), "修改");
 	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
+
+	connect(button, &ButtonDelegate::clicked, this, [this](const QModelIndex& index, int buttonIndex) {
+		if (!index.isValid())return;
+		auto menu = index.data(Qt::UserRole).value<std::shared_ptr<Menu>>();
+		//添加
+		if (buttonIndex == 0) {
+			on_Add_clicked();
+		}
+		else if (buttonIndex == 1) {
+			
+		}
+		else if (buttonIndex == 2) {
+			auto box = m_delMsgBox();
+			Coating::instance()->popup(box);
+			connect(box, &MsgBox::Ok_clicked, this, [this, menu] {
+				MenuService::instance()->DeleteMenu(menu);
+				on_searchBtn_clicked();
+				});
+		}
+		else {
+			return;
+		}
+	});
 	
-	ui->MenuView->setItemDelegateForColumn(9, button); // 将委托设置到第 10 列（"操作"）
+	ui->MenuView->setItemDelegateForColumn(9,button); // 将委托设置到第 10 列（"操作"）
 	ui->MenuView->setItemDelegateForColumn(7,mapping);
 
 	Coating::instance()->setViewPort(this);
@@ -92,6 +116,7 @@ static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
 	// 补一列占位，保证“操作”(索引9)在所有行都存在
 	auto opItem = new QStandardItem();
 	opItem->setTextAlignment(Qt::AlignCenter);
+	opItem->setData(QVariant::fromValue(menu), Qt::UserRole);
 	itemlist.append(opItem);
 	return itemlist;
 
@@ -141,6 +166,7 @@ void MenuMgrPage::on_Add_clicked()
 	m_addDlg = new MenuAddDlg;
 	m_addDlg->setMenus(MenuService::instance()->GetMenuTree());
     Coating::instance()->popup(m_addDlg);
+	on_Renovate_clicked();
 }
 
 
@@ -155,6 +181,16 @@ void MenuMgrPage::showEvent(QShowEvent* event)
 	QWidget::showEvent(event);
 	// 每次进入页面自动刷新，添加菜单后新分配的ID立即可见
 	on_searchBtn_clicked();
+}
+
+QPointer<MsgBox> MenuMgrPage::m_delMsgBox()
+{
+	if (!m_msgBox) {
+		m_msgBox = new MsgBox(MsgBox::Warning);
+		m_msgBox->setText("确定要删除该菜单吗？");
+	}
+	
+	return m_msgBox;
 }
 
 void MenuMgrPage::on_ResetBtn_clicked()
