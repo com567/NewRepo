@@ -11,7 +11,7 @@ public:
 	UserDao();
 	~UserDao();
 	
-
+	QList<std::shared_ptr<User>> UserList(const QSqlDatabase& con = getConnection());
 	std::shared_ptr<User> searchUser_name(const QString&name,const QSqlDatabase&con = getConnection());
     std::shared_ptr<User> searchNick_name(const QString&phone, const QSqlDatabase& con = getConnection());
 

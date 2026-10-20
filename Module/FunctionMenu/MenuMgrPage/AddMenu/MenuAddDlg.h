@@ -1,7 +1,7 @@
 #pragma once
 
-#include <QWidget>
 #include "ui_MenuAddDlg.h"
+#include <QWidget>
 
 struct Menu;
 
@@ -18,6 +18,7 @@ public:
 	~MenuAddDlg();
 
 	void setMenus(const QList<std::shared_ptr<Menu>>& menus);
+	void setMenus(const std::shared_ptr<Menu>& menu);
 
 	void slot_cut_page(const QString& type);
 public slots:
@@ -26,6 +27,8 @@ public slots:
 	void on_Previous_clicked();
 private:
 	Ui::MenuAddDlgClass *ui;
+
+	void createMenu(const std::shared_ptr<Menu>& parent);
 
 };
 

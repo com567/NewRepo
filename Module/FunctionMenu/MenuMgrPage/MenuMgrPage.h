@@ -1,12 +1,13 @@
 #pragma once
 
+#include "ui_MenuMgrPage.h"
 #include <QWidget>
 #include <QPointer>
-#include "ui_MenuMgrPage.h"
 #include <QStandardItemModel>
 
 class MenuAddDlg;
 class MsgBox;
+struct Menu;
 QT_BEGIN_NAMESPACE
 namespace Ui { class MenuMgrPageClass; };
 QT_END_NAMESPACE
@@ -36,6 +37,7 @@ private:
 	MenuAddDlg* m_addDlg{};
 	QPointer<MsgBox> m_msgBox{};
 	QPointer<MsgBox> m_delMsgBox();
+	void add_item(std::shared_ptr<Menu>&menu);
 
 	int Default_line_Height{25};
 };

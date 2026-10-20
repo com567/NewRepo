@@ -1,8 +1,8 @@
 #pragma once
 
+#include "ui_Replenishing.h"
 #include <QWidget>
 #include <QPointer>
-#include "ui_Replenishing.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class ReplenishingClass; };

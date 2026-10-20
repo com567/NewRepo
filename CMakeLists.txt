@@ -38,12 +38,17 @@ set(PROJECT_SOURCES
     Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h
     Module/FunctionMenu/MenuMgrPage/MenuMgrPage.cpp
     Module/FunctionMenu/MenuMgrPage/MenuMgrPage.ui
-    Module/FunctionMenu/MenuMgrPage/MenuAddDlg.h
-    Module/FunctionMenu/MenuMgrPage/MenuAddDlg.cpp
-    Module/FunctionMenu/MenuMgrPage/MenuAddDlg.ui
+    Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.h
+    Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.cpp
+    Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.ui
+    Module/FunctionMenu/MenuMgrPage/UpdataMenu/MenuUpdataDlg.h
+    Module/FunctionMenu/MenuMgrPage/UpdataMenu/MenuUpdataDlg.cpp
+    Module/FunctionMenu/MenuMgrPage/UpdataMenu/MenuUpdataDlg.ui
+
     Module/FunctionMenu/UserManagement/UserManagement.h
     Module/FunctionMenu/UserManagement/UserManagement.cpp
     Module/FunctionMenu/UserManagement/UserManagement.ui
+
     Module/FunctionMenu/Replenishing/Replenishing.h
     Module/FunctionMenu/Replenishing/Replenishing.cpp
     Module/FunctionMenu/Replenishing/Replenishing.ui
@@ -83,6 +88,8 @@ set(PROJECT_SOURCES
     Common/Widgets/AvatarChoose/AvatarChooseBox.cpp
     Common/Widgets/NavigationMenu/Navigation.cpp
     Common/Widgets/NavigationMenu/Navigation.h
+    Common/Widgets/Breadcrumb/BreadcrumbBar.cpp
+    Common/Widgets/Breadcrumb/BreadcrumbBar.h
     Common/Widgets/MsgBox/MsgBox.h
     Common/Widgets/MsgBox/MsgBox.cpp
     Common/Widgets/MsgBox/MsgBox.ui

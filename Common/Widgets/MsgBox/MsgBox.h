@@ -1,8 +1,8 @@
 #pragma once
+#include "ui_MsgBox.h"
 #include <QDialogButtonBox>
 #include <QCloseEvent>
 #include <QWidget>
-#include "ui_MsgBox.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MsgBoxClass; };

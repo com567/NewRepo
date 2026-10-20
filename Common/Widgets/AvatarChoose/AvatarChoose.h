@@ -1,9 +1,9 @@
 #pragma once
 
-#include <QWidget>
 #include "ContextHolder.h"
 #include "Domain/Entity/User.hpp"
 #include "ui_AvatarChoose.h"
+#include <QWidget>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class AvatarChooseClass; };

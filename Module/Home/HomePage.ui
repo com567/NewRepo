@@ -147,9 +147,12 @@ background-color: rgb(255, 255, 255);
              <number>0</number>
             </property>
             <item>
-             <widget class="QLabel" name="navLocationLab">
-              <property name="text">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:14pt;&quot;&gt;首页&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+             <widget class="BreadcrumbBar" name="navBreadcrumb">
+              <property name="font">
+               <font>
+                <family>黑体</family>
+                <pointsize>12</pointsize>
+               </font>
               </property>
              </widget>
             </item>
@@ -197,6 +200,11 @@ background-color: rgb(255, 255, 255);
  </widget>
  <layoutdefault spacing="6" margin="11"/>
  <customwidgets>
+  <customwidget>
+   <class>BreadcrumbBar</class>
+   <extends>QWidget</extends>
+   <header>Common/Widgets/Breadcrumb/BreadcrumbBar.h</header>
+  </customwidget>
   <customwidget>
    <class>ClickLabel</class>
    <extends>QLabel</extends>

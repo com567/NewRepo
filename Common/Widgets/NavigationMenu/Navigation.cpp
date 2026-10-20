@@ -6,6 +6,9 @@
 #include <QStandardItem>
 #include <QTimer>
 #include <QUrl>
+
+#include <functional>
+
 Navigation::Navigation(QWidget *parent)
 	: QTreeView(parent)
 	,m_model(new QStandardItemModel(this))
@@ -32,15 +35,6 @@ Navigation::Navigation(QWidget *parent)
 Navigation::~Navigation()
 {}
 
-QStandardItem* createItem(const std::shared_ptr<RouterVo>& router) {
-    QStandardItem* item = new QStandardItem(router->meta->title);
-    item->setData(QVariant::fromValue(router), Qt::UserRole);
-    if (router->rdeirct== UserConstant::NO_REDIRECT) {
-        item->setSelectable(false);
-    }
-    return item;
-}
-
 QStringList Navigation::getNavigationList() const
 {
     QStringList list;
@@ -54,6 +48,23 @@ QStringList Navigation::getNavigationList() const
     return list;
 }
 
+QList<std::shared_ptr<RouterVo>> Navigation::routersOf(const QModelIndex& index) const
+{
+    QList<std::shared_ptr<RouterVo>> routers;
+    for (QModelIndex i = index; i.isValid(); i = i.parent()) {
+        auto router = i.data(Qt::UserRole).value<std::shared_ptr<RouterVo>>();
+        if (router) {
+            routers.prepend(router);
+        }
+    }
+    return routers;
+}
+
+QList<std::shared_ptr<RouterVo>> Navigation::getNavigationRouters() const
+{
+    return routersOf(currentIndex());
+}
+
 void Navigation::setCurrentNavigation(const QString& name)
 {
     auto items = m_model->findItems(name, Qt::MatchFlag::MatchRecursive);
@@ -61,7 +72,76 @@ void Navigation::setCurrentNavigation(const QString& name)
         qWarning() << "name is " << name << " nav not foun!";
         return;
     }
-    setCurrentIndex(items.first()->index());
+    activateIndex(items.first()->index());
+}
+
+QModelIndex Navigation::indexOfRouter(const std::shared_ptr<RouterVo>& router) const
+{
+    if (!router) {
+        return QModelIndex();
+    }
+
+    // 深度优先：路由对象是按树结构逐个 new 出来的，指针相等即同一个节点
+    std::function<QModelIndex(const QModelIndex&)> dfs = [&](const QModelIndex& parent) -> QModelIndex {
+        const int rows = m_model->rowCount(parent);
+        for (int i = 0; i < rows; ++i) {
+            const QModelIndex index = m_model->index(i, 0, parent);
+            if (index.data(Qt::UserRole).value<std::shared_ptr<RouterVo>>() == router) {
+                return index;
+            }
+            if (m_model->rowCount(index) > 0) {
+                const QModelIndex found = dfs(index);
+                if (found.isValid()) {
+                    return found;
+                }
+            }
+        }
+        return QModelIndex();
+    };
+
+    return dfs(QModelIndex());
+}
+
+bool Navigation::activateByTitle(const QString& title)
+{
+    auto items = m_model->findItems(title, Qt::MatchFlag::MatchRecursive);
+    if (items.isEmpty()) {
+        return false;
+    }
+    return activateIndex(items.first()->index());
+}
+
+bool Navigation::activateRouter(const std::shared_ptr<RouterVo>& router)
+{
+    return activateIndex(indexOfRouter(router));
+}
+
+bool Navigation::activateIndex(const QModelIndex& index)
+{
+    if (!index.isValid()) {
+        return false;
+    }
+
+    // 先把所有父节点展开，否则被选中项在折叠的子树里根本看不到
+    for (QModelIndex parent = index.parent(); parent.isValid(); parent = parent.parent()) {
+        setExpanded(parent, true);
+    }
+
+    // 目录节点自己没有页面，下钻到第一个叶子（和前端 router 的 redirect 一个意思）
+    QModelIndex target = index;
+    while (m_model->rowCount(target) > 0) {
+        setExpanded(target, true);
+        const QModelIndex firstChild = m_model->index(0, 0, target);
+        if (!firstChild.isValid()) {
+            break;
+        }
+        target = firstChild;
+    }
+
+    setCurrentIndex(target);
+    scrollTo(target);
+    emit routeChanged(routersOf(target));
+    return true;
 }
 
 template<typename T>
@@ -85,8 +165,7 @@ void recursionFn(const QList<std::shared_ptr<RouterVo>>& routers, T* parentItem)
         if (router->hidden) {
            continue;
         }
-        auto item = new QStandardItem(router->name);
-        item= makeItem(router->meta->title);
+        auto item = makeItem(router->meta ? router->meta->title : router->name);
         item->setData(QVariant::fromValue(router),Qt::UserRole );
         if (router->rdeirct == UserConstant::NO_REDIRECT) {
             item->setSelectable(false);
@@ -134,65 +213,17 @@ void Navigation::autoExpanded(const QModelIndex& index)
 }
 
 void Navigation::slot_clicked(const QModelIndex& index) {
-    //如果是顶级Item
-    if (!index.parent().isValid()) {
-        //有子Item
-        if (m_model->itemFromIndex(index)->hasChildren()) {
-            autoExpanded(index);
-        }
-        //没有孩子
-        else {
-            auto text = index.data(Qt::DisplayRole).toString();
-            if (text == "首页") {
-                emit navigationChanged({});
-            }
-        }
-    }
-    //是子item
-    else {
-        //有子Item
-        if (m_model->itemFromIndex(index)->hasChildren()) {
-            autoExpanded(index);
-        }
-        else {
-            emit navigationChanged(getNavigationList());
-        }
+    if (!index.isValid()) {
+        return;
     }
 
+    // 有子节点 = 目录，点击只负责展开/收起，不切页面
+    if (m_model->rowCount(index) > 0) {
+        autoExpanded(index);
+        return;
+    }
+
+    // 叶子节点：发出完整路由链，页面切换统一由 HomePage 处理
+    emit navigationChanged(getNavigationList());
+    emit routeChanged(routersOf(index));
 }
-
-
-
-// 点击处理：优先判断 meta.link 是否为外部链接，外链用系统浏览器打开；否则发出内部跳转信号
-//void Navigation::onItemClicked(const QModelIndex& index)
-//{
-//    if (!index.isValid()) return;
-//    QStandardItem* item = m_model->itemFromIndex(index);
-//    if (!item) return;
-//
-//    QString link = item->data(Qt::UserRole + 1).toString();
-//    if (link.startsWith("http://", Qt::CaseInsensitive) || link.startsWith("https://", Qt::CaseInsensitive)) {
-//        QDesktopServices::openUrl(QUrl(link));
-//        return;
-//    }
-//
-//    // 非外链，发出内部路由跳转（link 可能以 '/' 开头，若为空可用 item 文本或其它 data）
-//    if (!link.isEmpty()) {
-//        emit sigNavigate(link);
-//    }
-//    else {
-//        // 如果没有 link，尝试用 item 存的 RouterVo（若已注册并可取出）
-//        QVariant v = item->data(Qt::UserRole);
-//        if (v.isValid()) {
-//            auto routerPtr = v.value<std::shared_ptr<RouterVo>>();
-//            if (routerPtr) {
-//                // 使用 router->path 或 meta->link 作为内部路由
-//                QString path = routerPtr->meta ? routerPtr->meta->link : routerPtr->path;
-//                if (!path.isEmpty()) emit sigNavigate(path);
-//            }
-//        }
-//    }
-//}
-
-
-

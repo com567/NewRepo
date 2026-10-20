@@ -12,6 +12,11 @@ UserService::~UserService()
 {
 }
 
+QList<std::shared_ptr<User>> UserService::UserList()
+{
+	return userService->UserList();
+}
+
 std::shared_ptr<User> UserService::searchUser_name(const QString& name )
 {
 	if (name.size() != 12)return nullptr;

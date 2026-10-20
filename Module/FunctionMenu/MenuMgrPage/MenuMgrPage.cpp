@@ -1,10 +1,11 @@
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
+#include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
 #include "Service/MenuService.h"
+#include "AddMenu/MenuAddDlg.h"
 #include "MenuMgrPage.h"
-#include "MenuAddDlg.h"
 #include <QStandardItem>
 #include <QModelIndex>
 #include <QShowEvent>
@@ -35,7 +36,7 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		auto menu = index.data(Qt::UserRole).value<std::shared_ptr<Menu>>();
 		//添加
 		if (buttonIndex == 0) {
-			on_Add_clicked();
+			add_item(menu);
 		}
 		else if (buttonIndex == 1) {
 			
@@ -44,7 +45,11 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 			auto box = m_delMsgBox();
 			Coating::instance()->popup(box);
 			connect(box, &MsgBox::Ok_clicked, this, [this, menu] {
-				MenuService::instance()->DeleteMenu(menu);
+				if (!MenuService::instance()->DeleteMenu(menu)) {
+                    NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "该菜单下有子菜单，无法删除");
+					return;
+				}
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Success, "删除成功");
 				on_searchBtn_clicked();
 				});
 		}
@@ -192,6 +197,16 @@ QPointer<MsgBox> MenuMgrPage::m_delMsgBox()
 	
 	return m_msgBox;
 }
+
+void MenuMgrPage::add_item(std::shared_ptr<Menu>& menu)
+{
+	m_addDlg = new MenuAddDlg;
+	m_addDlg->setMenus(menu);
+	Coating::instance()->popup(m_addDlg);
+	on_Renovate_clicked();
+}
+
+
 
 void MenuMgrPage::on_ResetBtn_clicked()
 {

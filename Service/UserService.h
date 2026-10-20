@@ -7,6 +7,8 @@ public:
 	UserService();
 	~UserService();
 
+
+	QList<std::shared_ptr<User>> UserList();
 	std::shared_ptr<User> searchUser_name(const QString& name );
 	std::shared_ptr<User> searchNick_name(const QString& nick_name);
 	bool register_user(const QString& account, const QString& password );

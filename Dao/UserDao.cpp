@@ -10,6 +10,22 @@ UserDao::~UserDao()
 {}
 
 
+QList<std::shared_ptr<User>> UserDao::UserList(const QSqlDatabase& con)
+{
+    QSqlQuery query(con);
+    query.prepare("SELECT * FROM Taoist_temple_user");
+    if (!query.exec()) {
+        qDebug() << query.lastError();
+        return {};
+    }
+    QList<std::shared_ptr<User>> userList;
+    while (query.next()) {
+        auto user=orm::mysql::user::from(query);
+        userList.append(user);
+    }
+    return userList;
+}
+
 std::shared_ptr<User> UserDao::searchUser_name(const QString & name, const QSqlDatabase & con)
 {
     QSqlQuery query(con);

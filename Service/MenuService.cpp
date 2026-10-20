@@ -99,7 +99,6 @@ bool MenuService::DeleteMenu(const std::shared_ptr<Menu>& menu)
 		return false;
 	}
 	if (menu->children.size() > 0) {
-		throw std::runtime_error("菜单下存在子菜单，无法删除");
 		return false;
 	}
 	return MenuDao::instance()->DeleteMenu(menu);

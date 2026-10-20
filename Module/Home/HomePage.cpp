@@ -1,6 +1,8 @@
 #include "Module/FunctionMenu/UserManagement/UserManagement.h"
-#include "Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h"
 #include "Module/FunctionMenu/Replenishing/Replenishing.h"
+#include "Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h"
+#include "Common/Widgets/NavigationMenu/Navigation.h"
+#include "Common/Widgets/Breadcrumb/BreadcrumbBar.h"
 #include "Personallnfo/PersonallnfoPage.h"
 #include "Common/Utils/StringUtils.h"
 #include "Service/MenuService.h"
@@ -8,8 +10,57 @@
 #include "MainWindow.h"
 
 #include <QDesktopServices>
+#include <QVBoxLayout>
 #include <QMenu>
+#include <QSet>
+#include <QUrl>
 
+
+namespace {
+
+	const QString& homeTitle()
+	{
+		static const QString title = QStringLiteral("首页");
+		return title;
+	}
+
+	// 去掉 query/hash 和末尾的 '/'，让 "/system/user/" 和 "/system/user" 落到同一个 key
+	QString normalizeRoute(const QString& path)
+	{
+		QString result = path.trimmed();
+
+		int cut = result.indexOf(QLatin1Char('?'));
+		const int cutHash = result.indexOf(QLatin1Char('#'));
+		if (cut < 0 || (cutHash >= 0 && cutHash < cut)) {
+			cut = cutHash;
+		}
+		if (cut >= 0) {
+			result.truncate(cut);
+		}
+
+		while (result.size() > 1 && result.endsWith(QLatin1Char('/'))) {
+			result.chop(1);
+		}
+		return result;
+	}
+
+	// 首页在数据库里可能被配成 /index、/home、/homepage ……，统一识别
+	bool isHomeRoute(const QString& path)
+	{
+		static const QSet<QString> homeRoutes{
+			QString(),
+			QStringLiteral("/"),
+			QStringLiteral("/index"),
+			QStringLiteral("/home"),
+			QStringLiteral("/homepage"),
+			QStringLiteral("/main"),
+			QStringLiteral("/mainpage"),
+			QStringLiteral("/dashboard")
+		};
+		return homeRoutes.contains(normalizeRoute(path).toLower());
+	}
+
+}	// namespace
 
 HomePage::HomePage(QWidget *parent)
 	: QWidget(parent)
@@ -17,9 +68,12 @@ HomePage::HomePage(QWidget *parent)
 {
 	ui->setupUi(this);
 	setAttribute(Qt::WA_StyledBackground);
-	ui->Content->setCurrentWidget(ui->home);
+
 	NotifyTipManager::instance()->setViewPort(this);
+	initBreadcrumb();
 	initPersonalMenu();
+	initNavigation();
+
 	connect(ui->Head_portrait, &ClickLabel::enter, this, [this]() {
 		if(m_personalMenu->isHidden())
 		{
@@ -28,16 +82,8 @@ HomePage::HomePage(QWidget *parent)
 			m_personalMenu->popup(pos);
 		}
 		});
-	connect(ui->NavBar,&QTreeView::clicked,this, &HomePage::slot_cut_path);
-	connect(ui->NavBar, &Navigation::navigationChanged, this, [this](const QStringList& list) {
-		if (list.isEmpty())
-			ui->navLocationLab->clear();
-		else
-			ui->navLocationLab->setText(list.join(" / "));
-		    ui->navLocationLab->setFont(QFont("黑体", 14));
-		});
-	ui->NavBar->setRouterVo(MenuService::instance()->GetRouters());
-	//connect(ui->NavBar, &Navigation::sigNavigate, this, &HomePage::onNavigate);
+
+	showHome();
 }
 
 HomePage::~HomePage()
@@ -45,43 +91,27 @@ HomePage::~HomePage()
 	delete ui;
 }
 
+void HomePage::initBreadcrumb()
+{
+	m_breadcrumb = ui->navBreadcrumb;
+	if (m_breadcrumb) {
+		connect(m_breadcrumb, &BreadcrumbBar::activated, this, &HomePage::onCrumbActivated);
+	}
 
-//void HomePage::onNavigate(const QString& path)
-//{
-//	// 外链（以 http(s) 开头）用系统浏览器打开（Navigation 已处理，但这里做保险判断）
-//	if (path.startsWith("http://", Qt::CaseInsensitive) || path.startsWith("https://", Qt::CaseInsensitive)) {
-//		QDesktopServices::openUrl(QUrl(path));
-//		return;
-//	}
-//	// 规范化路径
-//	QString p = path;
-//	if (p.isEmpty()) p = "/";
-//	if (!p.startsWith("/")) p = "/" + p;
-//
-//	// 典型映射示例：根据路由 path 切换 stackedWidget 页面
-//	// 请根据实际路由命名调整判定条件或改为映射表
-//	if (p == "/" || p == "/mainpage") {
-//		ui->Content->setCurrentWidget(ui->mainpage);
-//		return;
-//	}
-//	if (p == "/personlinfopage" || p.contains("person")) {
-//		ui->Content->setCurrentWidget(ui->personlinfopage);
-//		return;
-//	}
-//
-//	// 通用尝试：按 objectName 匹配 stacked widget 的页面（去掉前导 '/')
-//	QString name = p.mid(1);
-//	for (int i = 0; i < ui->Content->count(); ++i) {
-//		QWidget* w = ui->Content->widget(i);
-//		if (w && w->objectName() == name) {
-//			ui->Content->setCurrentIndex(i);
-//			return;
-//		}
-//	}
-//
-//	// 兜底：回到主页面
-//	ui->Content->setCurrentWidget(ui->mainpage);
-//}
+	// 菜单表里不一定有"首页"这一条，这里合成一个根路由，保证面包屑永远有"首页"可点
+	m_homeRouter = std::make_shared<RouterVo>();
+	m_homeRouter->name = QStringLiteral("Home");
+	m_homeRouter->path = normalizeRoute("/");
+	m_homeRouter->hidden = false;
+	m_homeRouter->meta = std::make_shared<MetaVo>(homeTitle(), QString());
+}
+
+void HomePage::initNavigation()
+{
+	// 只接这一条信号：点击左侧菜单 / 程序内激活导航，都从这里进页面切换
+	connect(ui->NavBar, &Navigation::routeChanged, this, &HomePage::slot_route_changed);
+	ui->NavBar->setRouterVo(MenuService::instance()->GetRouters());
+}
 
 void HomePage::AvatarChanged()
 {
@@ -96,60 +126,174 @@ void HomePage::AvatarChanged()
 	ui->Head_portrait->setScaledContents(true);
 }
 
+void HomePage::showHome()
+{
+	showPage(ui->home);
+	updateBreadcrumb({});
+}
+
+void HomePage::showPage(QWidget* page)
+{
+	if (!page) {
+		return;
+	}
+
+	/*
+	 * QStackedWidget::setCurrentWidget 要求控件已经在栈里，否则内部 indexOf 得到 -1，
+	 * 结果是"当前页被隐藏、新页没显示" —— 内容区整片空白，这就是之前点菜单会白屏的原因。
+	 */
+	if (ui->Content->indexOf(page) < 0) {
+		ui->Content->addWidget(page);
+	}
+	ui->Content->setCurrentWidget(page);
+}
+
+QWidget* HomePage::pageForRoute(const QString& path,const QString& title)
+{
+	// 首页：路径认不出来时用标题兜底，避免数据库里首页 path 写法不统一导致回不了首页
+	if (isHomeRoute(path) || title == homeTitle()) {
+		return ui->home;
+	}
+
+	const QString key = normalizeRoute(path);
+	if (key.isEmpty()) {
+		return ui->home;
+	}
+
+	if (auto it = m_pages.find(key); it != m_pages.end() && *it) {
+		return *it;
+	}
+
+	// 用 UTF-8 字节算哈希：和 OptionHash("/xxx") 字面量在 -utf-8 编译下保持一致
+	const QByteArray routeBytes = key.toUtf8();
+	switch (Utils::OptionHash(routeBytes.constData())) {
+		case Utils::OptionHash("/system/Replenishing"):
+			return addPage<Replenishing>(key);
+		case Utils::OptionHash("/system/management/user"):
+			return addPage<UserManagement>(key);
+		case Utils::OptionHash("/system/management/menu"):
+			return addPage<MenuMgrPage>(key);
+		default:
+			// 没注册过页面的路由：给个占位页，别让内容区变空白
+			return addPlaceholderPage(key, title);
+	}
+}
+
+QWidget* HomePage::addPlaceholderPage(const QString& key,const QString& title)
+{
+	auto* page = new QWidget;
+	auto* layout = new QVBoxLayout(page);
+	layout->setContentsMargins(0, 0, 0, 0);
+
+	auto* label = new QLabel(QStringLiteral("页面「%1」尚未实现").arg(title.isEmpty() ? key : title), page);
+	label->setAlignment(Qt::AlignCenter);
+	label->setStyleSheet(QStringLiteral("QLabel{color:#909399;font-size:16px;}"));
+	layout->addWidget(label);
+
+	m_pages.insert(key, page);
+	ui->Content->addWidget(page);
+	return page;
+}
+
 void HomePage::setCurrentPage(const QString& path, const QString& title)
 {
-    if (path.isEmpty()||title.isEmpty())return;
-	auto page=new QWidget;
-	switch (Utils::OptionHash(qPrintable(path))) {
-		case Utils::OptionHash("/system/Replenishing"):
-			page=addPage<Replenishing>(title);
-			break;
-		case Utils::OptionHash("/system/management/user"):
-			page=addPage<UserManagement>(title);
-			break;
-		case Utils::OptionHash("/system/management/menu"):
-            page=addPage<MenuMgrPage>(title);
-			break;
-		case Utils::OptionHash("/system/3"):
-			page=addPage<QWidget>(title);
-			break;
-		case Utils::OptionHash("/system/4"):
-			page=addPage<QWidget>(title);
-			break;
-		default:
-			break;
+	if (path.isEmpty() && title.isEmpty()) {
+		return;
 	}
-	if(page)
-		ui->Content->setCurrentWidget(page);
+	if (QWidget* page = pageForRoute(path, title)) {
+		showPage(page);
+	}
+}
+
+void HomePage::slot_route_changed(const QList<std::shared_ptr<RouterVo>>& chain)
+{
+	// 过滤空节点：链路里混进 meta 为空的条目，后面直接解引用就崩了
+	QList<std::shared_ptr<RouterVo>> path;
+	for (const auto& router : chain) {
+		if (router && router->meta) {
+			path.append(router);
+		}
+	}
+
+	if (path.isEmpty()) {			// 空链 = 首页
+		showHome();
+		return;
+	}
+
+	const QString link = path.last()->meta->link;
+	const QString title = path.last()->meta->title;
+
+	// 外链菜单：交给系统浏览器，内容区保持不动
+	if (StringUtils::is_HttpUrl(link)) {
+		if (!QDesktopServices::openUrl(QUrl(link))) {
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning, "打开链接失败");
+		}
+		return;
+	}
+
+	if (QWidget* page = pageForRoute(link, title)) {
+		showPage(page);
+	}
+	updateBreadcrumb(path);
+}
+
+void HomePage::updateBreadcrumb(const QList<std::shared_ptr<RouterVo>>& chain)
+{
+	if (!m_breadcrumb) {
+		return;
+	}
+
+	QStringList titles;
+	m_crumbChain.clear();
+
+	// 根节点固定"首页"
+	m_crumbChain.append(m_homeRouter);
+	titles.append(homeTitle());
+
+	for (const auto& router : chain) {
+		if (!router || !router->meta) {
+			continue;
+		}
+		// 菜单表里本身就有"首页"这一条，别在面包屑里重复显示
+		if (isHomeRoute(router->meta->link) || router->meta->title == homeTitle()) {
+			continue;
+		}
+		m_crumbChain.append(router);
+		titles.append(router->meta->title);
+	}
+
+	m_breadcrumb->setCrumbs(titles);
+}
+
+void HomePage::onCrumbActivated(int index)
+{
+	if (index < 0 || index >= m_crumbChain.size()) {
+		return;
+	}
+	if (index == m_crumbChain.size() - 1) {		// 点的是当前页，不用跳
+		return;
+	}
+
+	const auto& router = m_crumbChain.at(index);
+
+	// 首页：左侧菜单里有"首页"节点就同步选中，没有就直接切页面
+	if (router == m_homeRouter) {
+		if (!ui->NavBar->activateByTitle(homeTitle())) {
+			showHome();
+		}
+		return;
+	}
+
+	// 其它节点交给导航栏统一处理：展开父节点 -> 选中（目录会下钻到第一个子页面）-> 回发 routeChanged
+	if (!ui->NavBar->activateRouter(router)) {
+		QList<std::shared_ptr<RouterVo>> subChain(m_crumbChain.mid(1, index));
+		slot_route_changed(subChain);
+	}
 }
 
 void HomePage::resizeEvent(QResizeEvent* event)
 {
 	ui->Head_portrait->setFixedSize(80, 80);
-}
-
-void HomePage::slot_cut_path(const QModelIndex& index)
-{
-	if(!index.isValid())return;
-	auto router = index.data(Qt::UserRole).value<std::shared_ptr<RouterVo>>();
-	// 防止 router 或其 meta 为 nullptr 导致解引用崩溃
-	if (!router || !router->meta) return;
-	auto name = router->meta->title;
-	if (name == "首页") {
-
-	}
-
-	if (StringUtils::is_HttpUrl(router->meta->link)) {
-		if (QDesktopServices::openUrl(QUrl(router->meta->link)))
-            return;
-		
-		else {
-			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning, "打开链接失败");
-			return;
-		}
-
-	}
-	setCurrentPage(router->meta->link, router->meta->title);
 }
 
 
@@ -193,4 +337,3 @@ void HomePage::initPersonalMenu()
 	m_personalMenu->addAction("退出登录", [this] {emit sig_quit_login(); });
 	
 }
-

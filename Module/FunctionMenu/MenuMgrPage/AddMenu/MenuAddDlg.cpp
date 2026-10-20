@@ -48,6 +48,16 @@ void MenuAddDlg::setMenus(const QList<std::shared_ptr<Menu>>& menus)
     model->appendRow(item);
 }
 
+void MenuAddDlg::setMenus(const std::shared_ptr<Menu>& menu)
+{
+	auto model = dynamic_cast<QStandardItemModel*>(ui->PreviousMenu->model());
+	if (!model)return;
+    auto item = new QStandardItem(menu->function_name);
+    item->setData(QVariant::fromValue(menu), Qt::UserRole);
+    model->appendRow(item);
+	createMenu(menu);
+}
+
 void MenuAddDlg::slot_cut_page(const QString& type)
 {
 	if (type == UserConstant::TYPE_DIR) {
@@ -65,6 +75,8 @@ void MenuAddDlg::slot_cut_page(const QString& type)
 		return;
 	}
 }
+
+
 
 void MenuAddDlg::on_define_clicked()
 {
@@ -95,6 +107,8 @@ void MenuAddDlg::on_define_clicked()
 			return;
 		menu->parent_id = praent->function_id;
 	}
+
+	
 		
 	menu->function_name = ui->MenuName->text();
 	menu->order_num = ui->show_index->value();
@@ -120,6 +134,13 @@ void MenuAddDlg::on_define_clicked()
 
 void MenuAddDlg::on_Previous_clicked()
 {
+}
+
+void MenuAddDlg::createMenu(const std::shared_ptr<Menu>& parent)
+{
+	if(!parent)return;
+    ui->RoutingSite->setText(parent->path+'/');
+	ui->show_index->setValue(parent->children.size()+1);
 }
 
 void MenuAddDlg::on_remove_clicked()
