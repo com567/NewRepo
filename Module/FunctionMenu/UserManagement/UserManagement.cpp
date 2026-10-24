@@ -5,6 +5,8 @@
 #include "Common/Utils/Coating.h"
 #include "Service/UserService.h"
 #include "UserManagement.h"
+#include <QComboBox>
+#include <QLineEdit>
 #include <QStandardItem>
 #include <QModelIndex>
 #include <QShowEvent>
@@ -86,6 +88,9 @@ UserManagement::UserManagement(QWidget* parent)
 		}
 		});
 
+	// 搜索框回车、切换筛选条件时自动查询，不用每次都点搜索按钮
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, &UserManagement::on_searchBtn_clicked);
+	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &UserManagement::on_searchBtn_clicked);
 }
 
 UserManagement::~UserManagement()
@@ -135,11 +140,27 @@ void UserManagement::on_searchBtn_clicked()
 	if (m_model->rowCount() > 0) {
 		m_model->removeRows(0, m_model->rowCount());
 	}
-	auto user = UserService::instance();
-	if(!user)return;
-    auto list = user->UserList();
-	for (auto& user : list) {
-		m_model->appendRow(GetUserItem(user));
+	auto userService = UserService::instance();
+	if(!userService)return;
+
+	/*
+	 * 搜索栏和筛选栏取"与"关系，两边同时生效：
+	 *   搜索框"坤" + 筛选"男"  ->  姓坤的男性
+	 *   搜索框留空             ->  只按筛选条件查
+	 *   筛选"全部"             ->  只按关键字查
+	 */
+	const QString keyword = ui->searchbox->text().trimmed();
+	QString gender, remark;
+	switch (ui->comboBox->currentIndex()) {
+		case 1: gender = QStringLiteral("男"); break;
+		case 2: gender = QStringLiteral("女"); break;
+		case 3: remark = QStringLiteral("超级管理员"); break;
+		default: break;		// 0 = 全部，不加筛选条件
+	}
+
+	const auto list = userService->search_users(keyword, gender, remark);
+	for (const auto& item : list) {
+		m_model->appendRow(GetUserItem(item));
 	}
 }
 
@@ -182,25 +203,6 @@ QPointer<MsgBox> UserManagement::m_delMsgBox()
 	return m_msgBox;
 }
 
-void UserManagement::screen()
-{
-	auto condition = ui->comboBox;
-	if (condition->currentIndex() == 0) {
-		
-	}
-	else if (condition->currentIndex() == 1) {
-	
-	}
-	else if (condition->currentIndex() == 2) {
-		
-	}
-	else if (condition->currentIndex() == 3) {
-	
-	}
-	else {
-        return;
-	}
-}
 
 
 
@@ -208,6 +210,7 @@ void UserManagement::on_ResetBtn_clicked()
 {
 	ui->searchbox->clear();
 	ui->comboBox->setCurrentIndex(0);
+	on_searchBtn_clicked();		// 重置后立刻回到全量列表
 }
 
 

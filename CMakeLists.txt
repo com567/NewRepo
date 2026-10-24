@@ -116,6 +116,7 @@ set(PROJECT_SOURCES
     Dao/UserDao.cpp
     Dao/DatabaseMap.h
     Dao/DatabaseMap.cpp
+    Dao/SqlBuilder.hpp
 
     Service/UserService.h
     Service/UserService.cpp

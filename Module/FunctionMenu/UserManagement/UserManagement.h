@@ -36,7 +36,6 @@ private:
 	QPointer<MsgBox> m_msgBox{};
 	QPointer<MsgBox> m_delMsgBox();
 
-	void screen();
 	int Default_line_Height{25};
 };
 

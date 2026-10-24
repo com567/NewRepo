@@ -9,6 +9,13 @@ public:
 
 
 	QList<std::shared_ptr<User>> UserList();
+	/*
+	 * 组合查询（搜索栏 + 筛选栏联合使用）：
+	 * keyword 模糊匹配账号/昵称，gender / remark 精确匹配，空串表示不过滤。
+	 */
+	QList<std::shared_ptr<User>> search_users(const QString& keyword,
+		const QString& gender = QString(),
+		const QString& remark = QString());
 	std::shared_ptr<User> searchUser_name(const QString& name );
 	std::shared_ptr<User> searchNick_name(const QString& nick_name);
 	bool register_user(const QString& account, const QString& password );
@@ -22,5 +29,7 @@ public:
 
 
 private:
+	// 能看到多少条数据：超级管理员 5000，其他人 500
+	int maxCount();
 	std::shared_ptr<UserDao> userService{ UserDao::instance() };
 };

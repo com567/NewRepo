@@ -11,9 +11,21 @@ public:
 	UserDao();
 	~UserDao();
 	
-	QList<std::shared_ptr<User>> UserList(const QSqlDatabase& con = getConnection());
+	QList<std::shared_ptr<User>> UserList(int max_size,const QSqlDatabase& con = getConnection());
+	/*
+	 * 组合查询：keyword 模糊匹配 user_name / nick_name，gender / remark 精确匹配。
+	 * 传空串表示该条件不生效，多个条件之间是 AND 关系（搜索栏 + 筛选栏联合使用就靠它）。
+	 */
+	QList<std::shared_ptr<User>> search_users(int max_size,
+		const QString& keyword = QString(),
+		const QString& gender = QString(),
+		const QString& remark = QString(),
+		const QSqlDatabase& con = getConnection());
+
 	std::shared_ptr<User> searchUser_name(const QString&name,const QSqlDatabase&con = getConnection());
     std::shared_ptr<User> searchNick_name(const QString&phone, const QSqlDatabase& con = getConnection());
+
+	
 
 	bool register_user(const QString& account,const QString& password,const QSqlDatabase& con = getConnection());
 	bool modify_password(const QString& account, const QString& new_password, const QSqlDatabase& con = getConnection());

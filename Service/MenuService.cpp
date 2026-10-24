@@ -1,6 +1,7 @@
 #include "Common/Constants/UserConstant.hpp"
 #include "Common/Utils/StringUtils.h"
 #include "MenuService.h"
+#include <QSet>
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuList()
 {
@@ -20,28 +21,34 @@ QList<std::shared_ptr<Menu>> MenuService::GetMenuTree(const std::shared_ptr<Menu
 	return setChild(menus, 0);
 }
 
-QList<std::shared_ptr<Menu>> MenuService::SearchMenu(const QString& name)
-{
-	auto menus = MenuDao::instance()->SearchMenu(name);
-	if (menus.size() == 0||menus.size()==1)return menus;
-	auto parent_id = menus[0]->parent_id;
-	
-	for (size_t i = 1; i < menus.size(); i++) {
-		parent_id = menus[i]->parent_id < parent_id ? menus[i]->parent_id : parent_id;
-	}
-	return setChild(menus, parent_id);
-}
-
-QList<std::shared_ptr<Menu>> MenuService::SearchMenu(const QString& name, quint8 is_frame)
+QList<std::shared_ptr<Menu>> MenuService::SearchMenu(const QString& name, int is_frame)
 {
 	auto menus = MenuDao::instance()->SearchMenu(name, is_frame);
-	if (menus.size() == 0 || menus.size() == 1)return menus;
-	auto parent_id= menus[0]->parent_id;
-    
-	for (size_t i = 1; i < menus.size(); i++) {
-		parent_id= menus[i]->parent_id<parent_id ? menus[i]->parent_id : parent_id;
+	if (menus.isEmpty()) return {};
+
+	//命中结果可能分散在多个父节点下（如筛"外链"时同时命中"管理"和"社区"的子菜单），
+	//把它们的祖先也补进结果集，再从根拼树，避免子树整段丢失
+	QHash<quint32, std::shared_ptr<Menu>> allMenu;
+	for (auto& menu : MenuDao::instance()->GetMenuList()) {
+		allMenu.insert(menu->function_id, menu);
 	}
-	return setChild(menus, parent_id);
+
+	QSet<quint32> hitIds;
+	for (auto& menu : menus) {
+		hitIds.insert(menu->function_id);
+	}
+
+	auto expanded = menus;
+	for (auto& menu : menus) {
+		auto parent = allMenu.value(menu->parent_id);
+		while (parent && !hitIds.contains(parent->function_id)) {
+			hitIds.insert(parent->function_id);
+			expanded.append(parent);
+			parent = allMenu.value(parent->parent_id);
+		}
+	}
+
+	return setChild(expanded, 0);
 }
 
 std::shared_ptr<Menu> MenuService::NameSearch(const QString& name)

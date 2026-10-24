@@ -9,8 +9,8 @@ public:
 	QList<std::shared_ptr<Menu>> GetMenuTree();
 	QList<std::shared_ptr<Menu>> GetMenuTree(const std::shared_ptr<Menu>& menu);
 
-	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name);
-	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name, quint8 is_frame);
+	//组合查询：name 为空则不按名称过滤；is_frame 传 -1 表示不过滤，0=内链，1=外链
+	QList<std::shared_ptr<Menu>> SearchMenu(const QString& name, int is_frame = -1);
 
 	std::shared_ptr<Menu> NameSearch(const QString& name);
 	bool insertMenu(const std::shared_ptr<Menu>& menu);

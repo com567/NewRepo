@@ -87,6 +87,10 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		}
 		});
 
+	//搜索框回车、切换筛选下拉时自动查询，不必每次都点搜索按钮
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, &MenuMgrPage::on_searchBtn_clicked);
+	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &MenuMgrPage::on_searchBtn_clicked);
+
 }
 
 MenuMgrPage::~MenuMgrPage()
@@ -140,15 +144,13 @@ void MenuMgrPage::on_searchBtn_clicked()
 	if (m_model->rowCount() > 0) {
 		m_model->removeRows(0, m_model->rowCount());
 	}
-	
+
 	auto menuService = MenuService::instance();
-	QList<std::shared_ptr<Menu>> menuList;
-	if(ui->comboBox->currentIndex()==0)
-		menuList=menuService->SearchMenu(ui->searchbox->text());
-	else {
-		menuList=menuService->SearchMenu(ui->searchbox->text(), ui->comboBox->currentIndex()-1);
-	}
-       
+
+	//搜索框和筛选栏同时生效：全部=-1(不过滤)，内链=0，外链=1
+	const int is_frame = ui->comboBox->currentIndex() - 1;
+	const auto menuList = menuService->SearchMenu(ui->searchbox->text().trimmed(), is_frame);
+
 	for (auto& menu : menuList) {
 		auto item= GetMenuItem(menu);
         recursionFn(menu->children, item.first());
@@ -212,6 +214,8 @@ void MenuMgrPage::on_ResetBtn_clicked()
 {
 	ui->searchbox->clear();
 	ui->comboBox->setCurrentIndex(0);
+	//若下拉本来就在"全部"，不会触发 currentIndexChanged，这里补一次刷新
+	on_searchBtn_clicked();
 }
 
 

@@ -12,9 +12,21 @@ UserService::~UserService()
 {
 }
 
+int UserService::maxCount()
+{
+	auto user = ContextHolder::instance()->getSelf();
+	if (!user)return 0;
+	return (user->remark == "超级管理员") ? 5000 : 500;
+}
+
 QList<std::shared_ptr<User>> UserService::UserList()
 {
-	return userService->UserList();
+	return userService->search_users(maxCount());
+}
+
+QList<std::shared_ptr<User>> UserService::search_users(const QString& keyword, const QString& gender, const QString& remark)
+{
+	return userService->search_users(maxCount(), keyword, gender, remark);
 }
 
 std::shared_ptr<User> UserService::searchUser_name(const QString& name )

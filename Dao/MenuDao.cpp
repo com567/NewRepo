@@ -1,20 +1,20 @@
 #include "MenuDao.h"
 #include "Dao/DatabaseMap.h"
+#include "SqlBuilder.hpp"
 #include <limits>
 #include <stdexcept>
 
 QList<std::shared_ptr<Menu>> MenuDao::GetMenuList(const QSqlDatabase& con)
 {
-	QSqlQuery query(con);
-	query.prepare("SELECT * FROM Function_menu");
-	if (!query.exec()) {
-		qDebug() << "MenuDao::GetMenuList error:" << query.lastError().text();
+	SqlSelectBuilder sb("Function_menu");
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::GetMenuList error";
 		return {};
 	}
 
 	QList<std::shared_ptr<Menu>> menuList;
-	while (query.next()) {
-		menuList.append(orm::mysql::menu::from(query));
+	while (sb.query().next()) {
+		menuList.append(orm::mysql::menu::from(sb.query()));
 	}
 
 	return menuList;
@@ -22,16 +22,18 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuList(const QSqlDatabase& con)
 
 QList<std::shared_ptr<Menu>> MenuDao::GetMenuTree(const QSqlDatabase& con)
 {
-	QSqlQuery query(con);
-	query.prepare("SELECT * FROM Function_menu WHERE is_active = 1 order by parent_id,order_num");
-	if (!query.exec()) {
-		qDebug() << "MenuDao::GetMenuList error:" << query.lastError().text();
+	SqlSelectBuilder sb("Function_menu");
+	sb.whereEq("is_active", 1)
+		.orderBy("parent_id")
+		.orderBy("order_num");
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::GetMenuTree error";
 		return {};
 	}
 
 	QList<std::shared_ptr<Menu>> menuList;
-	while (query.next()) {
-		menuList.append(orm::mysql::menu::from(query));
+	while (sb.query().next()) {
+		menuList.append(orm::mysql::menu::from(sb.query()));
 	}
 
 	return menuList;
@@ -41,77 +43,48 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuTree(const std::shared_ptr<Menu>& m
 {
 	if(!menu)
         return GetMenuTree(con);
-	QSqlQuery query(con);
-	QString sql = QString("SELECT * FROM Function_menu WHERE 1=1");
 
+	//按传入的条件组合查询，值全部走占位符，防注入
+	SqlSelectBuilder sb("Function_menu");
 	if (!menu->function_name.isEmpty()) {
-		// 使用 LIKE 做模糊匹配，注意 %% 用于在 arg 替换前保留百分号
-		sql.append(QString(" AND function_name LIKE '%%1%'").arg(menu->function_name));
+		sb.whereLike("function_name", menu->function_name);
 	}
-	
-	if (menu->is_frame == 0|| menu->is_frame == 1) {
-		sql.append(QString(" AND is_frame = %1").arg(menu->is_frame));
+	if (menu->is_frame == 0 || menu->is_frame == 1) {
+		sb.whereEq("is_frame", menu->is_frame);
 	}
 
-	// 使用 exec(sql) 或 prepare+exec 都可以，这里直接 exec 字符串
-	if (!query.exec(sql)) {
-		qDebug() << "MenuDao::GetMenuTree error:" << query.lastError().text();
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::GetMenuTree error";
 		return {};
 	}
 
 	QList<std::shared_ptr<Menu>> menuList;
-	while (query.next()) {
-		menuList.append(orm::mysql::menu::from(query));
+	while (sb.query().next()) {
+		menuList.append(orm::mysql::menu::from(sb.query()));
 	}
 
 	return menuList;
 }
 
-QList<std::shared_ptr<Menu>> MenuDao::SearchMenu(const QString& name, const QSqlDatabase& con)
+QList<std::shared_ptr<Menu>> MenuDao::SearchMenu(const QString& name, int is_frame, const QSqlDatabase& con)
 {
-	
-	QSqlQuery query(con);
-	QString sql = QString("SELECT * FROM Function_menu WHERE 1=1");
-
-	if (name.isEmpty())
-		sql.append(QString(" AND 1=1"));
-	else {
-		sql.append(QString(" AND function_name LIKE '%%1%'").arg(name));
+	//按传入的条件组合查询，值全部走占位符，防注入
+	SqlSelectBuilder sb("Function_menu");
+	if (!name.isEmpty()) {
+		sb.whereLike("function_name", name);
+	}
+	if (is_frame == 0 || is_frame == 1) {
+		sb.whereEq("is_frame", is_frame);
 	}
 
-	if (!query.exec(sql)) {
-		qDebug() << "MenuDao::GetMenuTree error:" << query.lastError().text();
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::SearchMenu error";
 		return {};
 	}
 
 	QList<std::shared_ptr<Menu>> menuList;
-	while (query.next()) {
-		menuList.append(orm::mysql::menu::from(query));
-	}
-
-	return menuList;
-}
-
-QList<std::shared_ptr<Menu>> MenuDao::SearchMenu(const QString& name, quint8 is_frame, const QSqlDatabase& con)
-{
-	
-	QSqlQuery query(con);
-	QString sql = QString("SELECT * FROM Function_menu WHERE 1=1");
-	if (name.isEmpty())
-		sql.append(QString(" AND 1=1"));
-	else
-		sql.append(QString(" AND function_name LIKE '%%1%'").arg(name));
-	
-		sql.append(QString(" AND is_frame = %1").arg(is_frame));
-
-	if (!query.exec(sql)) {
-		qDebug() << "MenuDao::GetMenuTree error:" << query.lastError().text();
-		return {};
-	}
-
-	QList<std::shared_ptr<Menu>> menuList;
-	while (query.next()) {
-		menuList.append(orm::mysql::menu::from(query));
+	while (sb.query().next()) {
+		menuList.append(orm::mysql::menu::from(sb.query()));
 	}
 
 	return menuList;
@@ -120,50 +93,47 @@ QList<std::shared_ptr<Menu>> MenuDao::SearchMenu(const QString& name, quint8 is_
 std::shared_ptr<Menu> MenuDao::NameSearch(const QString& name, const QSqlDatabase& con)
 {
 	if (name.isEmpty())return nullptr;
-	QSqlQuery query(con);
-    query.prepare("SELECT * FROM Function_menu WHERE function_name = ?");
-    query.bindValue(0, name);
-	if (!query.exec()) {
-        qDebug() << "MenuDao::GetMenuTree error:" << query.lastError().text();
-		return {};
+	SqlSelectBuilder sb("Function_menu");
+	sb.whereEq("function_name", name);
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::NameSearch error";
+		return nullptr;
 	}
-	if (!query.next()) {
-		return {};
+	if (!sb.query().next()) {
+		return nullptr;
 	}
-	auto menu = orm::mysql::menu::from(query);
-	return menu;
+	return orm::mysql::menu::from(sb.query());
 }
 
 std::shared_ptr<Menu> MenuDao::GetMenuById(quint32 id, const QSqlDatabase& con)
 {
-	QSqlQuery query(con);
-	query.prepare("SELECT * FROM Function_menu WHERE function_id = ?");
-	query.bindValue(0, id);
-	if (!query.exec()) {
-		qDebug() << "MenuDao::GetMenuById error:" << query.lastError().text();
+	SqlSelectBuilder sb("Function_menu");
+	sb.whereEq("function_id", id);
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::GetMenuById error";
 		return {};
 	}
-	if (!query.next()) {
+	if (!sb.query().next()) {
 		return {};
 	}
-	return orm::mysql::menu::from(query);
+	return orm::mysql::menu::from(sb.query());
 }
 
 quint32 MenuDao::NextFreeId(quint32 lo, quint32 hi, const QSqlDatabase& con)
 {
-	QSqlQuery query(con);
-	query.prepare("SELECT function_id FROM Function_menu WHERE function_id BETWEEN ? AND ? ORDER BY function_id");
-	query.bindValue(0, lo);
-	query.bindValue(1, hi);
-	if (!query.exec()) {
-		qDebug() << "MenuDao::NextFreeId error:" << query.lastError().text();
+	SqlSelectBuilder sb("Function_menu");
+	sb.column("function_id")
+		.whereBetween("function_id", lo, hi)
+		.orderBy("function_id");
+	if (!sb.exec(con)) {
+		qDebug() << "MenuDao::NextFreeId error";
 		throw std::runtime_error("菜单ID查询失败");
 	}
 
 	// 在段内找第一个空洞ID
 	quint32 expected = lo;
-	while (query.next()) {
-		quint32 id = query.value(0).toUInt();
+	while (sb.query().next()) {
+		quint32 id = sb.query().value(0).toUInt();
 		if (id > expected) {
 			return expected;
 		}
@@ -182,22 +152,21 @@ bool MenuDao::insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 {
 	if (!menu)
 		return false;
-    QSqlQuery query(con);
-	query.prepare("INSERT INTO Function_menu (function_id,function_name, parent_id, order_num, path, component ,is_frame, menu_type,is_visible,is_active,perms) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
-    query.bindValue(0, menu->function_id);
-    query.bindValue(1, menu->function_name);
-    query.bindValue(2, menu->parent_id);
-    query.bindValue(3, menu->order_num);
-    query.bindValue(4, menu->path);
-    query.bindValue(5, menu->component);
-    query.bindValue(6, menu->is_frame);
-    query.bindValue(7, menu->menu_type);
-    query.bindValue(8, menu->is_visible);
-    query.bindValue(9, menu->is_active);
-    query.bindValue(10, menu->perms);
-	if (!query.exec()) {
-		qDebug() << query.lastError();
-    	return false;
+	SqlInsertBuilder ins("Function_menu");
+	ins.set("function_id", menu->function_id)
+		.set("function_name", menu->function_name)
+		.set("parent_id", menu->parent_id)
+		.set("order_num", menu->order_num)
+		.set("path", menu->path)
+		.set("component", menu->component)
+		.set("is_frame", menu->is_frame)
+		.set("menu_type", menu->menu_type)
+		.set("is_visible", menu->is_visible)
+		.set("is_active", menu->is_active)
+		.set("perms", menu->perms);
+	if (!ins.exec(con)) {
+		qDebug() << "MenuDao::insertMenu error";
+		return false;
 	}
 	return true;
 }
@@ -207,12 +176,11 @@ bool MenuDao::DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 	if (!menu) {
         return false;
 	}
-	QSqlQuery query(con);
-    query.prepare("DELETE FROM Function_menu WHERE function_id = ?");
-    query.bindValue(0, menu->function_id);
-	if (!query.exec()) {
-		qDebug() << query.lastError();
-    	return true;
+	SqlDeleteBuilder del("Function_menu");
+	del.whereEq("function_id", menu->function_id);
+	if (!del.exec(con)) {
+		qDebug() << "MenuDao::DeleteMenu error";
+		return false;
 	}
 	return true;
 }
