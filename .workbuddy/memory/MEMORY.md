@@ -6,6 +6,11 @@
 - 实体类型（`User` / `Menu` / `RouterVo` / `MetaVo`）都是 `struct`，前置声明必须写 `struct`，不能写 `class`（MSVC 装饰名区分 V/U，会导致 LNK2019）。
 - 界面类里的 `ui_xxx.h` 属于自定义头文件，跟其它 `"..."` 一起放前面。
 
+## UI 设计准则（牢大定的，所有 .ui 必须遵守）
+
+- **必须用一个 plain QWidget 作为背景容器**：根 widget 下先垫一层 QWidget（如 `bg` / `Function_zone`），白色背景、圆角等样式写在这层上，所有内容控件放进它的布局里；**控件不允许直接拼在顶层布局上**。
+- 原因：顶层是 Ui 类的自定义 QWidget 子类，样式表背景默认不生效（需 WA_StyledBackground）；plain 子 QWidget 的样式表背景/圆角则直接生效。参考样板：MenuAddDlg.ui 的 widget_6、PersonallnfoPage.ui 的 Function_zone、UserUpdataDlg.ui 的 bg。
+
 ## 构建
 
 - `vcvars64.bat` 依赖 `reg.exe`，被安全策略拦截；用 `out/_build.bat`（手写 INCLUDE/LIB/PATH）整包构建。

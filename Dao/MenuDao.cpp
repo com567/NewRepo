@@ -184,3 +184,26 @@ bool MenuDao::DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 	}
 	return true;
 }
+
+bool MenuDao::updateMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
+{
+	if (!menu)
+		return false;
+	SqlUpdateBuilder up("Function_menu");
+	up.set("function_name", menu->function_name)
+		.set("parent_id", menu->parent_id)
+		.set("order_num", menu->order_num)
+		.set("path", menu->path)
+		.set("component", menu->component)
+		.set("is_frame", menu->is_frame)
+		.set("menu_type", menu->menu_type)
+		.set("is_visible", menu->is_visible)
+		.set("is_active", menu->is_active)
+		.set("perms", menu->perms)
+		.whereEq("function_id", menu->function_id);
+	if (!up.exec(con)) {
+		qDebug() << "MenuDao::updateMenu error";
+		return false;
+	}
+	return true;
+}

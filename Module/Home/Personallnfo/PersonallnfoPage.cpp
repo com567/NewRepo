@@ -6,6 +6,10 @@
 #include <QCalendarWidget>
 #include <QPainter>
 #include <QBuffer>
+#include <QVBoxLayout>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 
 PersonallnfoPage::PersonallnfoPage(QWidget* parent)
 	: QWidget(parent)
@@ -26,6 +30,8 @@ PersonallnfoPage::PersonallnfoPage(QWidget* parent)
 	connect(ui->avatar,&ClickLabel::clicked, this, [this] {on_avatar_clicked(); });
 	connect(ui->nick_name,&QLineEdit::editingFinished,this,[this] {setNickName(ui->nick_name->text()); });
 	connect(ui->genderBtn, &QComboBox::currentTextChanged, this, [this] {setGender(qint8(ui->genderBtn->currentIndex())); });
+	//点"手机号"弹出小面板修改，QQ 资料卡同款交互
+	connect(ui->phoneBtn, &QPushButton::clicked, this, [this] {phoneWidget(); });
 	
 }
 
@@ -52,6 +58,7 @@ void PersonallnfoPage::setUser(std::shared_ptr<User> user)
 	ui->phone_number->setText(user->phoneNumber);
 	ui->creation_time->setText(user->creationTime);
 	ui->online_time->setText(user->onlineTime);
+	ui->user_state->setText(user->user_state == 1 ? QStringLiteral("正常") : QStringLiteral("禁用"));
 }
 
 
@@ -114,6 +121,8 @@ void PersonallnfoPage::setPhone(const QString& phone)
 	}
 
 	ui->phone_number->setText(phone);
+	//同步内存里的当前用户，别处读 getSelf() 才能拿到新号码
+	ContextHolder::instance()->getSelf()->phoneNumber = phone;
 	NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
 }
 
@@ -163,8 +172,36 @@ void PersonallnfoPage::birthWidget()
 
 QWidget* PersonallnfoPage::phoneWidget()
 {
-	QWidget* widget = new QWidget(this);
-	return widget;
+	//Qt::Popup：点面板外自动关闭，和生日日历的交互一致
+	auto panel = new QWidget(nullptr, Qt::Popup);
+	panel->setAttribute(Qt::WA_StyledBackground);
+	panel->setStyleSheet(QStringLiteral(
+		"background-color: white; border: 1px solid rgb(220,220,230); border-radius: 4px;"));
+
+	auto edit = new QLineEdit(panel);
+	edit->setPlaceholderText(QStringLiteral("请输入新手机号"));
+	edit->setValidator(new QRegularExpressionValidator(
+		QRegularExpression(QStringLiteral("^1[3-9]\\d{9}$")), edit));
+
+	auto okBtn = new QPushButton(QStringLiteral("确定"), panel);
+	okBtn->setStyleSheet(QStringLiteral("background-color: rgb(0, 170, 255); color: white;"));
+	connect(okBtn, &QPushButton::clicked, this, [this, panel, edit] {
+		const QString phone = edit->text().trimmed();
+		if (phone.isEmpty())return;
+		setPhone(phone);
+		panel->close();
+		panel->deleteLater();
+		});
+
+	auto lay = new QVBoxLayout(panel);
+	lay->setContentsMargins(10, 10, 10, 10);
+	lay->addWidget(edit);
+	lay->addWidget(okBtn);
+
+	panel->resize(220, 100);
+	panel->move(ui->phoneBtn->mapToGlobal(QPoint(0, ui->phoneBtn->height())));
+	panel->show();
+	return panel;
 }
 
 

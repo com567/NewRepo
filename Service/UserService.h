@@ -25,7 +25,11 @@ public:
 	bool modify_dateBirth(const QString& date_birth );
 	bool modify_gender(const QString& gender );
 	bool modify_phoneNumber(const QString& phone_number );
-	bool delete_user(const QString& password );
+	/*bool delete_user(const QString& password );*/
+	bool delete_user_by_id(qint32 id);
+
+	//管理员编辑用户：整行更新，昵称/手机号占用和格式校验失败会抛 std::runtime_error
+	bool updateUser(const std::shared_ptr<User>& user);
 
 
 private:

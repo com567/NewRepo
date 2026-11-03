@@ -68,3 +68,25 @@ QMessageBox QPushButton {
 QMessageBox QPushButton:hover {
     background-color: rgb(0, 0, 127);
 }
+
+
+QTreeView::indicator {
+    width: 18px;
+    height: 18px;
+    border: 1px solid rgb(160, 174, 192);
+    border-radius: 3px;
+    background-color: rgb(255, 255, 255);
+}
+
+QTableView::indicator:hover,
+QTreeView::indicator:hover {
+    border-color: rgb(0, 85, 255);
+    background-color: rgb(239, 247, 255);
+}
+
+QTableView::indicator:checked,
+QTreeView::indicator:checked {
+	border: 1px solid rgb(0, 85, 255);
+	background-color: rgb(0, 85, 255);
+	image: url(:/Resources/check.svg);
+}

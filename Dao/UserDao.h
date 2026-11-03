@@ -24,6 +24,10 @@ public:
 
 	std::shared_ptr<User> searchUser_name(const QString&name,const QSqlDatabase&con = getConnection());
     std::shared_ptr<User> searchNick_name(const QString&phone, const QSqlDatabase& con = getConnection());
+	std::shared_ptr<User> searchPhone(const QString& phone, const QSqlDatabase& con = getConnection());
+
+	//管理员编辑用户：一次更新可修改字段（昵称/性别/生日/手机号/身份/状态），按 id 定位
+	bool update_user(const std::shared_ptr<User>& user, const QSqlDatabase& con = getConnection());
 
 	
 
@@ -34,7 +38,7 @@ public:
 	bool modify_dateBirth(qint32 id,const QString& date_birth, const QSqlDatabase& con = getConnection());
 	bool modify_gender(qint32 id,const QString& gender, const QSqlDatabase& con = getConnection());
 	bool modify_phoneNumber(qint32 id,const QString& phone_number, const QSqlDatabase& con = getConnection());
-	bool delete_user(const QString& password, const QSqlDatabase& con = getConnection());
+	bool delete_user_by_id(qint32 id, const QSqlDatabase& con = getConnection());
 
 };
 

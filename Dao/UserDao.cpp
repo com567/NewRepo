@@ -89,6 +89,52 @@ std::shared_ptr<User> UserDao::searchNick_name(const QString& nickname, const QS
     return orm::mysql::user::from(sb.query());
 }
 
+std::shared_ptr<User> UserDao::searchPhone(const QString& phone, const QSqlDatabase& con)
+{
+    SqlSelectBuilder sb("Taoist_temple_user");
+    sb.whereEq("phone_number", phone);
+    if (!sb.exec(con)) {
+        qDebug() << "UserDao::searchPhone error";
+        return {};
+    }
+
+    if (!sb.query().next()) {
+        return {};
+    }
+    return orm::mysql::user::from(sb.query());
+}
+
+bool UserDao::update_user(const std::shared_ptr<User>& user, const QSqlDatabase& con)
+{
+    if (!user)
+        return false;
+
+    //实体 gender 是 qint8(0空/1男/2女)，库里存字符串，写回要做映射
+    QString genderStr;
+    if (user->gender == 1) genderStr = QStringLiteral("男");
+    else if (user->gender == 2) genderStr = QStringLiteral("女");
+
+    //手机号有唯一索引：清空要写 SQL NULL 而不是空串（多个 NULL 合法，多个 "" 会撞索引）
+    QVariant phone = user->phoneNumber.isEmpty() ? QVariant() : QVariant(user->phoneNumber);
+    //date_birth 是 DATE 列，空值同样写 NULL
+    QVariant birth = user->dateBirth.isEmpty() ? QVariant() : QVariant(user->dateBirth);
+    QVariant remark = user->remark.isEmpty() ? QVariant() : QVariant(user->remark);
+
+    SqlUpdateBuilder up("Taoist_temple_user");
+    up.set("nick_name", user->nickName)
+        .set("gender", genderStr)
+        .set("date_birth", birth)
+        .set("phone_number", phone)
+        .set("remark", remark)
+        .set("user_state", user->user_state)
+        .whereEq("id", user->id);
+    if (!up.exec(con)) {
+        qDebug() << "UserDao::update_user error";
+        return false;
+    }
+    return true;
+}
+
 bool UserDao::register_user(const QString& account, const QString& password, const QSqlDatabase& con)
 {
     SqlInsertBuilder ins("Taoist_temple_user");
@@ -172,13 +218,8 @@ bool UserDao::modify_phoneNumber(qint32 id, const QString& phone_number, const Q
     return true;
 }
 
-bool UserDao::delete_user(const QString& password, const QSqlDatabase& con)
+bool UserDao::delete_user_by_id(qint32 id, const QSqlDatabase& con)
 {
-    SqlDeleteBuilder del("Taoist_temple_user");
-    del.whereEq("password", password);
-    if (!del.exec(con)) {
-        qDebug() << "UserDao::delete_user error";
-        return false;
-    }
-    return true;
+	SqlDeleteBuilder del("Taoist_temple_user");
+	return del.whereEq("id", id).exec(con);
 }

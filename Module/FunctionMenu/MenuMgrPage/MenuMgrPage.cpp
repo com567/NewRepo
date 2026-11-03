@@ -1,6 +1,7 @@
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
+#include "Common/Widgets/IconButton/IconButton.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
 #include "Service/MenuService.h"
@@ -21,6 +22,11 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	ui->MenuView->setEditTriggers(QTreeView::NoEditTriggers);
 	ui->MenuView->setSelectionMode(QTreeView::NoSelection);
 	ui->MenuView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
+
+	//搜索按钮：IconButton，图标在左文字在右，悬停手型
+	ui->searchBtn->setIcon(QIcon(":/Resources/Search.svg"));
+	ui->searchBtn->setIconSize(QSize(16, 16));
+	ui->searchBtn->setSpacing(8);
 
 	auto mapping = new MappingDelegate(ui->MenuView);
 	mapping->addMapping({ "0","禁用",QColor(255,237,237),QColor(255,73,73),QColor(255,219,219)});

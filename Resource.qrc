@@ -24,5 +24,8 @@
         <file>Resources/add.svg</file>
         <file>Resources/delete.svg</file>
         <file>Resources/update.svg</file>
+        <file>Resources/inverted_order.svg</file>
+        <file>Resources/inverted_order_clik.svg</file>
+        <file>Resources/check.svg</file>
     </qresource>
 </RCC>

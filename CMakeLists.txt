@@ -48,6 +48,9 @@ set(PROJECT_SOURCES
     Module/FunctionMenu/UserManagement/UserManagement.h
     Module/FunctionMenu/UserManagement/UserManagement.cpp
     Module/FunctionMenu/UserManagement/UserManagement.ui
+    Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.h
+    Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.cpp
+    Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.ui
 
     Module/FunctionMenu/Replenishing/Replenishing.h
     Module/FunctionMenu/Replenishing/Replenishing.cpp
@@ -97,6 +100,8 @@ set(PROJECT_SOURCES
     Common/Widgets/ComboBox.cpp
     Common/Widgets/HoverButton.h
     Common/Widgets/HoverButton.cpp
+    Common/Widgets/IconButton/IconButton.h
+    Common/Widgets/IconButton/IconButton.cpp
 
     Common/Utils/StringUtils.h
     Common/Utils/StringUtils.cpp

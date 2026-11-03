@@ -2,6 +2,8 @@
 #include "ContextHolder.h"
 #include "Common/Config/Config.h"
 #include <QFile>
+#include <QRegularExpression>
+#include <stdexcept>
 
 UserService::UserService()
 	:userService(UserDao::instance())
@@ -17,6 +19,31 @@ int UserService::maxCount()
 	auto user = ContextHolder::instance()->getSelf();
 	if (!user)return 0;
 	return (user->remark == "超级管理员") ? 5000 : 500;
+}
+
+bool UserService::updateUser(const std::shared_ptr<User>& user)
+{
+	if (!user) {
+		throw std::runtime_error("user is null");
+	}
+	if (user->nickName.isEmpty()) {
+		throw std::runtime_error("昵称不能为空");
+	}
+	//昵称不能被其他用户占用
+	if (auto same = userService->searchNick_name(user->nickName); same && same->id != user->id) {
+		throw std::runtime_error("昵称已被占用");
+	}
+	if (!user->phoneNumber.isEmpty()) {
+		static const QRegularExpression phoneRe(QStringLiteral("^1[3-9]\\d{9}$"));
+		if (!phoneRe.match(user->phoneNumber).hasMatch()) {
+			throw std::runtime_error("手机号格式不正确");
+		}
+		//手机号有唯一索引，不能被其他用户占用
+		if (auto same = userService->searchPhone(user->phoneNumber); same && same->id != user->id) {
+			throw std::runtime_error("手机号已被其他用户绑定");
+		}
+	}
+	return userService->update_user(user);
 }
 
 QList<std::shared_ptr<User>> UserService::UserList()
@@ -106,7 +133,12 @@ bool UserService::modify_phoneNumber(const QString& phone_number )
 	return userService->modify_phoneNumber(user->id,phone_number);
 }
 
-bool UserService::delete_user(const QString& password )
+//bool UserService::delete_user(const QString& password )
+//{
+//	return userService->delete_user(password);
+//}
+
+bool UserService::delete_user_by_id(qint32 id)
 {
-	return userService->delete_user(password);
+	return userService && userService->delete_user_by_id(id);
 }

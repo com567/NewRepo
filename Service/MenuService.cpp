@@ -111,6 +111,41 @@ bool MenuService::DeleteMenu(const std::shared_ptr<Menu>& menu)
 	return MenuDao::instance()->DeleteMenu(menu);
 }
 
+//判断 target 是否在 subtree 内（含 subtree 自己）
+static bool containsMenu(const QList<std::shared_ptr<Menu>>& subtree, quint32 target_id)
+{
+	for (const auto& m : subtree) {
+		if (m->function_id == target_id || containsMenu(m->children, target_id))
+			return true;
+	}
+	return false;
+}
+
+bool MenuService::updateMenu(const std::shared_ptr<Menu>& menu)
+{
+	if (!menu) {
+		throw std::runtime_error("menu is null");
+	}
+	if (menu->function_name.isEmpty() || menu->path.isEmpty()) {
+		throw std::runtime_error("菜单名称和路由地址不能为空");
+	}
+	//改了父节点时，新父节点不能是自己或自己的后代，否则整棵子树成环
+	if (menu->parent_id != 0) {
+		auto newParent = MenuDao::instance()->GetMenuById(menu->parent_id);
+		if (!newParent) {
+			throw std::runtime_error("上级菜单不存在");
+		}
+		if (containsMenu(menu->children, menu->parent_id)) {
+			throw std::runtime_error("上级菜单不能选择自己或自己的子菜单");
+		}
+	}
+	//同名检查：别的菜单不能占用这个名字（排除自己）
+	if (auto same = NameSearch(menu->function_name); same && same->function_id != menu->function_id) {
+		throw std::runtime_error("菜单名称已存在");
+	}
+	return MenuDao::instance()->updateMenu(menu);
+}
+
 QList<std::shared_ptr<RouterVo>> MenuService::GetRouters()
 {
 	auto menus = MenuDao::instance()->GetMenuTree();

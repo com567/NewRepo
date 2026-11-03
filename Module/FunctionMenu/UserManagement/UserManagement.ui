@@ -122,8 +122,13 @@
          <item>
           <widget class="QPushButton" name="searchBtn">
            <property name="styleSheet">
-            <string notr="true">background-color: rgb(0, 85, 255);
-color: rgb(255, 255, 255);</string>
+            <string notr="true">#searchBtn{
+background-color: rgb(85, 170, 255);
+color: rgb(255, 255, 255);
+}
+#searchBtn:hover{
+	background-color: rgb(0, 60, 181);
+}</string>
            </property>
            <property name="text">
             <string>搜索</string>
@@ -131,9 +136,9 @@ color: rgb(255, 255, 255);</string>
           </widget>
          </item>
          <item>
-          <widget class="QPushButton" name="ResetBtn">
+          <widget class="QPushButton" name="Renovate">
            <property name="text">
-            <string>重置</string>
+            <string>刷新</string>
            </property>
           </widget>
          </item>
@@ -178,6 +183,20 @@ background-color: rgb(255, 192, 181);
           </widget>
          </item>
          <item>
+          <widget class="QPushButton" name="Confirm">
+           <property name="text">
+            <string>确定</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="Cancel">
+           <property name="text">
+            <string>取消</string>
+           </property>
+          </widget>
+         </item>
+         <item>
           <spacer name="horizontalSpacer">
            <property name="orientation">
             <enum>Qt::Orientation::Horizontal</enum>
@@ -191,16 +210,41 @@ background-color: rgb(255, 192, 181);
           </spacer>
          </item>
          <item>
-          <widget class="QPushButton" name="Hide">
+          <widget class="QPushButton" name="inverted_order">
+           <property name="styleSheet">
+            <string notr="true">#inverted_order{
+image: url(:/Resources/inverted_order.svg);
+border:noce;
+}
+
+#inverted_order:hover{
+image: url(:/Resources/inverted_order_clik.svg);
+border:noce;
+}
+</string>
+           </property>
            <property name="text">
-            <string>隐藏搜索</string>
+            <string/>
            </property>
           </widget>
          </item>
          <item>
-          <widget class="QPushButton" name="Renovate">
+          <widget class="QPushButton" name="Add">
+           <property name="styleSheet">
+            <string notr="true">#Add:hover{
+	
+	background-color: rgb(166, 166, 166);
+}</string>
+           </property>
            <property name="text">
-            <string>刷新</string>
+            <string>新增</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="Hide">
+           <property name="text">
+            <string>隐藏搜索</string>
            </property>
           </widget>
          </item>
