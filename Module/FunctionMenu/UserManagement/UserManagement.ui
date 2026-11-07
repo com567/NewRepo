@@ -164,12 +164,13 @@ color: rgb(255, 255, 255);
           <widget class="QPushButton" name="delete_batch">
            <property name="styleSheet">
             <string notr="true">#delete_batch{
-color: rgb(255, 0, 0);
+	color: rgb(255, 0, 0);
 background-color: rgb(255, 223, 217);
 }
 
 #delete_batch:hover{
-background-color: rgb(255, 192, 181);
+	
+	background-color: rgb(255, 135, 151);
 }
 
 #delete_batch:clicked{
@@ -179,6 +180,31 @@ background-color: rgb(255, 192, 181);
            </property>
            <property name="text">
             <string>批量删除</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="Add">
+           <property name="styleSheet">
+            <string notr="true">#Add{
+	
+	color: rgb(0, 0, 255);
+	background-color: rgb(142, 197, 255);
+}
+
+#Add:hover{
+	
+	background-color: rgb(143, 154, 255);
+}
+
+#Add:clicked{
+	
+	background-color: rgb(0, 0, 255);
+}
+</string>
+           </property>
+           <property name="text">
+            <string>新增</string>
            </property>
           </widget>
          </item>
@@ -229,19 +255,6 @@ border:noce;
           </widget>
          </item>
          <item>
-          <widget class="QPushButton" name="Add">
-           <property name="styleSheet">
-            <string notr="true">#Add:hover{
-	
-	background-color: rgb(166, 166, 166);
-}</string>
-           </property>
-           <property name="text">
-            <string>新增</string>
-           </property>
-          </widget>
-         </item>
-         <item>
           <widget class="QPushButton" name="Hide">
            <property name="text">
             <string>隐藏搜索</string>
@@ -281,6 +294,42 @@ border:noce;
 }</string>
            </property>
           </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="FooterBar" native="true">
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>44</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>16777215</width>
+          <height>52</height>
+         </size>
+        </property>
+        <layout class="QHBoxLayout" name="horizontalLayout_4">
+         <property name="spacing">
+          <number>0</number>
+         </property>
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QWidget" name="pager" native="true"/>
          </item>
         </layout>
        </widget>
