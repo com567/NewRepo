@@ -56,6 +56,17 @@ QList<std::shared_ptr<User>> UserService::search_users(const QString& keyword, c
 	return userService->search_users(maxCount(), keyword, gender, remark);
 }
 
+QList<std::shared_ptr<User>> UserService::search_users_page(int page, int pageSize,
+	const QString& keyword, const QString& gender, const QString& remark, bool desc)
+{
+	return userService->search_users_page(page, pageSize, maxCount(), keyword, gender, remark, desc);
+}
+
+qint64 UserService::search_users_count(const QString& keyword, const QString& gender, const QString& remark)
+{
+	return userService->search_users_count(maxCount(), keyword, gender, remark);
+}
+
 std::shared_ptr<User> UserService::searchUser_name(const QString& name )
 {
 	if (name.size() != 12)return nullptr;

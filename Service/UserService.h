@@ -16,6 +16,18 @@ public:
 	QList<std::shared_ptr<User>> search_users(const QString& keyword,
 		const QString& gender = QString(),
 		const QString& remark = QString());
+
+	//分页查询：page 从 1 开始，desc = true 时按 id 降序
+	QList<std::shared_ptr<User>> search_users_page(int page, int pageSize,
+		const QString& keyword = QString(),
+		const QString& gender = QString(),
+		const QString& remark = QString(),
+		bool desc = false);
+
+	//同条件下的总条数（已封顶在 maxCount）
+	qint64 search_users_count(const QString& keyword = QString(),
+		const QString& gender = QString(),
+		const QString& remark = QString());
 	std::shared_ptr<User> searchUser_name(const QString& name );
 	std::shared_ptr<User> searchNick_name(const QString& nick_name);
 	bool register_user(const QString& account, const QString& password );

@@ -1,12 +1,16 @@
 #pragma once
 
 #include "ui_UserManagement.h"
+
+#include <QStandardItemModel>
 #include <QWidget>
 #include <QPointer>
-#include <QStandardItemModel>
+#include <QHash>
+#include <memory>
 
 class UserUpdataDlg;
 class MsgBox;
+class PagingDevice;
 struct User;
 
 QT_BEGIN_NAMESPACE
@@ -37,6 +41,7 @@ protected:
 private:
     Ui::UserManagementClass* ui;
     QStandardItemModel* m_model{};
+    PagingDevice* m_pager{};
     QPointer<MsgBox> m_msgBox{};
     QPointer<MsgBox> m_delMsgBox();
     QPointer<MsgBox> m_batchDeleteMsgBox{};
@@ -45,7 +50,19 @@ private:
     bool m_descending{false};
     bool m_batchSelectMode{false};
 
-    void applySort();
+    //最近一次查询的条件：翻页、排序翻转时按它重查数据
+    QString m_keyword;
+    QString m_gender;
+    QString m_remark;
+
+    //翻过的页数据留在内存里，跳转时直接命中、不查库；
+    //条件或排序一变就整体清空，保证缓存不会过期
+    QHash<int, QList<std::shared_ptr<User>>> m_pageCache;
+
+    //按当前搜索条件重查总条数并加载当前页（搜索/重置/删除后调用）
+    void reload();
+    //加载第 page 页进模型：缓存命中就不查库，未命中查库后入缓存
+    void loadPage(int page);
     void setBatchSelectMode(bool enabled);
 
     int Default_line_Height{25};

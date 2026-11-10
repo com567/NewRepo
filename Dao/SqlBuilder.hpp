@@ -13,7 +13,7 @@
 // - 值永远走 "? 占位符 + addBindValue"，外部传入的字符串不进 SQL 文本，天然防注入；
 // - 列名/表名虽由代码写死，也统一做标识符校验（仅字母/数字/下划线），
 //   校验失败时 exec() 直接报错返回 false，绝不把未过滤的条件悄悄丢掉；
-// - ORDER BY / LIMIT 无法用占位符，靠标识符校验和 int 类型保证安全。
+// - ORDER BY / LIMIT / OFFSET 无法用占位符，靠标识符校验和 int 类型保证安全。
 //
 // 用法示例：
 //   SqlSelectBuilder sb("Taoist_temple_user");
@@ -176,6 +176,15 @@ public:
 		return *this;
 	}
 
+	//追加 OFFSET，仅接受非负数（分页翻页用，和 limit 配合）
+	SqlSelectBuilder& offset(int n)
+	{
+		if (n >= 0) {
+			m_offset = n;
+		}
+		return *this;
+	}
+
 	//拼出 SQL 文本（仅占位符形式，可用于调试打印）
 	QString sql() const
 	{
@@ -188,6 +197,9 @@ public:
 		}
 		if (m_limit > 0) {
 			s += QStringLiteral(" LIMIT ") + QString::number(m_limit);
+		}
+		if (m_offset > 0) {
+			s += QStringLiteral(" OFFSET ") + QString::number(m_offset);
 		}
 		return s;
 	}
@@ -218,11 +230,33 @@ public:
 		return m_query;
 	}
 
+	//同 WHERE 条件的 COUNT(*)：分页前先拿总条数。失败返回 0。
+	//用独立的 QSqlQuery，不影响 exec 的结果集
+	qint64 count(const QSqlDatabase& con)
+	{
+		if (!validIdentifier(m_table)) {
+			qWarning() << "SqlBuilder: 非法表名" << m_table;
+			return 0;
+		}
+		QSqlQuery query(con);
+		query.prepare(QStringLiteral("SELECT COUNT(*) FROM ") + m_table + whereSql());
+		for (const QVariant& val : whereBinds()) {
+			query.addBindValue(val);
+		}
+		if (!query.exec() || !query.next()) {
+			qDebug() << "SqlBuilder count failed:" << query.lastQuery()
+				<< query.lastError().text();
+			return 0;
+		}
+		return query.value(0).toLongLong();
+	}
+
 private:
 	QString m_table;
 	QStringList m_columns;
 	QStringList m_orders;
 	int m_limit{ 0 };
+	int m_offset{ 0 };
 	QSqlQuery m_query;
 };
 

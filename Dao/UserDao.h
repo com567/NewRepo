@@ -22,6 +22,24 @@ public:
 		const QString& remark = QString(),
 		const QSqlDatabase& con = getConnection());
 
+	/*
+	 * 分页查询：page 从 1 开始，按 id 升序（desc = true 时降序）。
+	 * 返回第 page 页的数据；页尾超出 max_size 可见窗口的部分会被截断。
+	 */
+	QList<std::shared_ptr<User>> search_users_page(int page, int pageSize, int max_size,
+		const QString& keyword = QString(),
+		const QString& gender = QString(),
+		const QString& remark = QString(),
+		bool desc = false,
+		const QSqlDatabase& con = getConnection());
+
+	//同条件下的总条数（同样封顶在 max_size，和 search_users_page 口径一致）
+	qint64 search_users_count(int max_size,
+		const QString& keyword = QString(),
+		const QString& gender = QString(),
+		const QString& remark = QString(),
+		const QSqlDatabase& con = getConnection());
+
 	std::shared_ptr<User> searchUser_name(const QString&name,const QSqlDatabase&con = getConnection());
     std::shared_ptr<User> searchNick_name(const QString&phone, const QSqlDatabase& con = getConnection());
 	std::shared_ptr<User> searchPhone(const QString& phone, const QSqlDatabase& con = getConnection());

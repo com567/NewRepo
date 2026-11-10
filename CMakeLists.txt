@@ -102,6 +102,10 @@ set(PROJECT_SOURCES
     Common/Widgets/HoverButton.cpp
     Common/Widgets/IconButton/IconButton.h
     Common/Widgets/IconButton/IconButton.cpp
+	Common/Widgets/PagingDevice/PagingDevice.cpp
+	Common/Widgets/PagingDevice/PagingDevice.h
+
+
 
     Common/Utils/StringUtils.h
     Common/Utils/StringUtils.cpp
@@ -129,6 +133,16 @@ set(PROJECT_SOURCES
     Service/MenuService.cpp
     
 )
+
+# 中文版 cl.exe 的 /showIncludes 输出为 GBK，与 rules.ninja 里 UTF-8 的
+# msvc_deps_prefix 不匹配，Ninja 采集不到头文件依赖（-t deps 恒为 #deps 0）。
+# 显式给每个 .cpp 挂上全部项目头文件：改 .h 必定触发重编，避免不同 .obj
+# 对同一个类的 sizeof 认知不一致，导致 new T 按旧大小分配、构造函数按新大小写。
+file(GLOB_RECURSE _all_headers "${PROJECT_SOURCE_DIR}/*.h" "${PROJECT_SOURCE_DIR}/*.hpp")
+list(FILTER _all_headers EXCLUDE REGEX "/(out|\\.workbuddy)/")
+set(_cpp_sources ${PROJECT_SOURCES})
+list(FILTER _cpp_sources INCLUDE REGEX "\\.cpp$")
+set_source_files_properties(${_cpp_sources} PROPERTIES OBJECT_DEPENDS "${_all_headers}")
 
 qt_add_executable(${PROJECT_NAME} ${PROJECT_SOURCES})
 

@@ -23,6 +23,17 @@ void Coating::setViewPort(QWidget * view)
 	this->setParent(m_viewPort);
 	this->hide();
 	m_viewPort->installEventFilter(this);
+
+	// 视口析构时先把遮罩摘出 Qt 对象树：Coating 由 Singleton 的静态裸指针持有，
+	// 若被父对象的 children 列表 delete，instance() 就会留下野指针。
+	// destroyed 信号在父对象删除 children 之前发出，此时摘钩才有效。
+	connect(view, &QObject::destroyed, this, [this, view]() {
+		if (m_viewPort != view) {
+			return;	// 期间已切到别的视口，不要误摘
+		}
+		this->setParent(nullptr);
+		m_viewPort = nullptr;
+	});
 }
 
 QWidget* Coating::getViewPort() const

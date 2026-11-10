@@ -5,6 +5,22 @@
 #include <QDateTime>
 #include <QSqlError>
 
+namespace {
+	//三个 search 入口共用的条件拼装：值全部走占位符，防注入
+	void applyFilters(SqlSelectBuilder& sb, const QString& keyword, const QString& gender, const QString& remark)
+	{
+		if (!keyword.isEmpty()) {
+			sb.whereLikeAny({ "user_name", "nick_name" }, keyword);
+		}
+		if (!gender.isEmpty()) {
+			sb.whereEq("gender", gender);
+		}
+		if (!remark.isEmpty()) {
+			sb.whereEq("remark", remark);
+		}
+	}
+}
+
 UserDao::UserDao()
 {}
 
@@ -36,15 +52,7 @@ QList<std::shared_ptr<User>> UserDao::search_users(int max_size,
 {
     //按"传了哪个条件"组合查询，值全部走占位符，防注入
     SqlSelectBuilder sb("Taoist_temple_user");
-    if (!keyword.isEmpty()) {
-        sb.whereLikeAny({ "user_name", "nick_name" }, keyword);
-    }
-    if (!gender.isEmpty()) {
-        sb.whereEq("gender", gender);
-    }
-    if (!remark.isEmpty()) {
-        sb.whereEq("remark", remark);
-    }
+    applyFilters(sb, keyword, gender, remark);
 
     if (!sb.exec(con)) {
         qDebug() << "UserDao::search_users error";
@@ -57,6 +65,50 @@ QList<std::shared_ptr<User>> UserDao::search_users(int max_size,
         userList.append(user);
     }
     return userList;
+}
+
+QList<std::shared_ptr<User>> UserDao::search_users_page(int page, int pageSize, int max_size,
+    const QString& keyword,
+    const QString& gender,
+    const QString& remark,
+    bool desc,
+    const QSqlDatabase& con)
+{
+    const int size = qMax(1, pageSize);
+    const int offset = (qMax(1, page) - 1) * size;
+
+    SqlSelectBuilder sb("Taoist_temple_user");
+    applyFilters(sb, keyword, gender, remark);
+    //排序必须走 SQL：分页后每页只取一段，客户端排序会把页间顺序打乱
+    sb.orderBy("id", !desc)
+        .limit(size)
+        .offset(offset);
+
+    if (!sb.exec(con)) {
+        qDebug() << "UserDao::search_users_page error";
+        return {};
+    }
+
+    QList<std::shared_ptr<User>> userList;
+    //max_size 是"最多可见多少条"的窗口，最后一页超出窗口的部分要截掉
+    const int remain = qMax(0, max_size - offset);
+    while (sb.query().next() && userList.size() < remain) {
+        userList.append(orm::mysql::user::from(sb.query()));
+    }
+    return userList;
+}
+
+qint64 UserDao::search_users_count(int max_size,
+    const QString& keyword,
+    const QString& gender,
+    const QString& remark,
+    const QSqlDatabase& con)
+{
+    SqlSelectBuilder sb("Taoist_temple_user");
+    applyFilters(sb, keyword, gender, remark);
+
+    //口径和分页查询一致：可见窗口外的记录不算进总条数
+    return qMin(sb.count(con), static_cast<qint64>(max_size));
 }
 
 std::shared_ptr<User> UserDao::searchUser_name(const QString& name, const QSqlDatabase& con)

@@ -1,3 +1,4 @@
+#include "Common/Widgets/PagingDevice/PagingDevice.h"
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
@@ -7,12 +8,105 @@
 #include "Service/UserService.h"
 #include "UserManagement.h"
 
+#include <QStyledItemDelegate>
+#include <QStyleOptionButton>
+#include <QStyleOption>
+#include <QApplication>
 #include <QStandardItem>
 #include <QModelIndex>
 #include <QShowEvent>
+#include <QMouseEvent>
+#include <QHeaderView>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QHBoxLayout>
+#include <QPainter>
+#include <QStyle>
+
+namespace {
+	constexpr int kPageSize = 10;
+
+	// 批量选择框独占第 0 列，其余数据列整体后移一位
+	enum Column {
+		ColSelect = 0,		// 选择（独立列，固定 75px）
+		ColId,				// ID
+		ColNickName,		// 昵称
+		ColUserName,		// 账号
+		ColGender,			// 性别
+		ColDateBirth,		// 出生日期
+		ColCreationTime,	// 创建时间
+		ColPhone,			// 手机号
+		ColState,			// 状态
+		ColPassword,		// 密码
+		ColOperation		// 操作
+	};
+	constexpr int kSelectColumnWidth = 75;
+
+	// 勾选状态和行 ID 都放在自定义 role 里，不走 QStandardItem 自带的
+	// CheckStateRole —— 自带复选框只能贴着单元格左边画，75px 宽会明显偏。
+	constexpr int kCheckRole = Qt::UserRole + 1;
+	constexpr int kIdRole = Qt::UserRole + 2;
+
+	// 独立选择列的委托：把复选框画在单元格正中，且整格点击都能切换勾选
+	class CheckBoxDelegate : public QStyledItemDelegate
+	{
+	public:
+		explicit CheckBoxDelegate(QObject* parent)
+			: QStyledItemDelegate(parent) {
+		}
+
+		void setCheckable(bool on) { m_checkable = on; }
+
+		void paint(QPainter* painter, const QStyleOptionViewItem& option,
+			const QModelIndex& index) const override
+		{
+			// 该列没有文字、也没有 CheckStateRole，基类只负责画单元格背景
+			QStyledItemDelegate::paint(painter, option, index);
+			if (!m_checkable) {
+				return;
+			}
+
+			QStyleOptionButton box;
+			box.state = option.state & ~QStyle::State_HasFocus;
+			if (index.data(kCheckRole).toBool()) {
+				box.state |= QStyle::State_On;
+			}
+
+			QStyle* style = QApplication::style();
+			const int w = style->pixelMetric(QStyle::PM_IndicatorWidth, &box, option.widget);
+			const int h = style->pixelMetric(QStyle::PM_IndicatorHeight, &box, option.widget);
+			box.rect = QStyle::alignedRect(option.direction, Qt::AlignCenter,
+				QSize(w, h), option.rect);
+			style->drawControl(QStyle::CE_CheckBox, &box, painter, option.widget);
+		}
+
+		bool editorEvent(QEvent* event, QAbstractItemModel* model,
+			const QStyleOptionViewItem& option, const QModelIndex& index) override
+		{
+			if (m_checkable && event->type() == QEvent::MouseButtonRelease) {
+				auto* ev = static_cast<QMouseEvent*>(event);
+				if (ev->button() == Qt::LeftButton && option.rect.contains(ev->pos())) {
+					const bool checked = index.data(kCheckRole).toBool();
+					return model->setData(index, !checked, kCheckRole);
+				}
+			}
+			return QStyledItemDelegate::editorEvent(event, model, option, index);
+		}
+
+	protected:
+		void initStyleOption(QStyleOptionViewItem* option,
+			const QModelIndex& index) const override
+		{
+			QStyledItemDelegate::initStyleOption(option, index);
+			// 只让基类画单元格背景，内建复选框交给上面自己画，避免画出两个框
+			option->features &= ~QStyleOptionViewItem::HasCheckIndicator;
+		}
+
+	private:
+		bool m_checkable{false};
+	};
+}
 
 UserManagement::UserManagement(QWidget* parent)
 	: QWidget(parent)
@@ -80,13 +174,18 @@ UserManagement::UserManagement(QWidget* parent)
 		}
 		});
 
-	ui->UserView->setItemDelegateForColumn(9, button); // 将委托设置到第 10 列（"操作"）
-	ui->UserView->setItemDelegateForColumn(7, mapping);
+	ui->UserView->setItemDelegateForColumn(ColOperation, button);
+	ui->UserView->setItemDelegateForColumn(ColState, mapping);
+
+	// 选择框单独占一列：居中绘制 + 整格可点，不跟 ID 挤在同一个格子里
+	// 委托交给 UserView 托管，需要时从 view 取，别往类里加成员（改头文件布局很坑）
+	auto* checkDelegate = new CheckBoxDelegate(ui->UserView);
+	ui->UserView->setItemDelegateForColumn(ColSelect, checkDelegate);
 
 	Coating::instance()->setViewPort(this);
 
 	m_model->setHorizontalHeaderLabels({
-		"ID","昵称","账号","性别","出生日期","创建时间","手机号","状态","密码","操作"
+		"选择","ID","昵称","账号","性别","出生日期","创建时间","手机号","状态","密码","操作"
 		});
 	//头全部居中
     for (int i = 0; i < m_model->columnCount(); i++) {
@@ -96,14 +195,17 @@ UserManagement::UserManagement(QWidget* parent)
 	connect(ui->Cancel, &QPushButton::clicked, this, [this] { setBatchSelectMode(false); });
 	connect(ui->Confirm, &QPushButton::clicked, this, &UserManagement::on_Confirm_clicked);
 
-	ui->UserView->header()->setSectionResizeMode(0, QHeaderView::ResizeMode::Fixed);
-	ui->UserView->header()->setSectionResizeMode(1, QHeaderView::ResizeMode::Fixed);
-	ui->UserView->header()->setSectionResizeMode(3, QHeaderView::ResizeMode::Fixed);
-	ui->UserView->header()->setSectionResizeMode(4, QHeaderView::ResizeMode::Fixed);
-	ui->UserView->setColumnWidth(0, 100);
-	ui->UserView->setColumnWidth(1, 150);
-	ui->UserView->setColumnWidth(3, 100);
-	ui->UserView->setColumnWidth(4, 120);
+	// 固定宽的列：选择列 75px，其余保持原来的宽度
+	ui->UserView->header()->setSectionResizeMode(ColSelect, QHeaderView::ResizeMode::Fixed);
+	ui->UserView->header()->setSectionResizeMode(ColId, QHeaderView::ResizeMode::Fixed);
+	ui->UserView->header()->setSectionResizeMode(ColNickName, QHeaderView::ResizeMode::Fixed);
+	ui->UserView->header()->setSectionResizeMode(ColGender, QHeaderView::ResizeMode::Fixed);
+	ui->UserView->header()->setSectionResizeMode(ColDateBirth, QHeaderView::ResizeMode::Fixed);
+	ui->UserView->setColumnWidth(ColSelect, kSelectColumnWidth);
+	ui->UserView->setColumnWidth(ColId, 100);
+	ui->UserView->setColumnWidth(ColNickName, 150);
+	ui->UserView->setColumnWidth(ColGender, 100);
+	ui->UserView->setColumnWidth(ColDateBirth, 120);
 	connect(ui->UserView, &QTreeView::expanded, this, [this](const QModelIndex& index) {
 		if (!index.isValid()) return;
 		QModelIndex firstChild = ui->UserView->model()->index(0, 0, index);
@@ -119,6 +221,14 @@ UserManagement::UserManagement(QWidget* parent)
 	// 搜索框回车、切换筛选条件时自动查询，不用每次都点搜索按钮
 	connect(ui->searchbox, &QLineEdit::returnPressed, this, &UserManagement::on_searchBtn_clicked);
 	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &UserManagement::on_searchBtn_clicked);
+
+	//分页器：放进 .ui 里 FooterBar 的 pager 占位框，翻页信号直接切对应页数据
+	m_pager = new PagingDevice(ui->pager);
+	m_pager->setPageSize(kPageSize);
+	auto* pagerLay = new QHBoxLayout(ui->pager);
+	pagerLay->setContentsMargins(0, 0, 0, 0);
+	pagerLay->addWidget(m_pager);
+	connect(m_pager, &PagingDevice::pageChanged, this, &UserManagement::loadPage);
 }
 
 UserManagement::~UserManagement()
@@ -131,13 +241,17 @@ static QList<QStandardItem*> GetUserItem(const std::shared_ptr<User>& user)
 {
     QList<QStandardItem*> itemlist;
 
+    // 第 0 列：只放选择框，不显示文字；行 ID 也存这里，删除时不依赖 ID 列的显示值
+    auto selectItem = new QStandardItem();
+    selectItem->setData(false, kCheckRole);
+    selectItem->setData(user->id, kIdRole);
+    selectItem->setTextAlignment(Qt::AlignCenter);
+    selectItem->setEditable(false);
+    itemlist.append(selectItem);
+
     auto idItem = new QStandardItem();
     idItem->setData(user->id, Qt::DisplayRole);
     idItem->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-
-    // 默认不显示批量选择框，进入批量删除模式后再启用
-    idItem->setCheckable(false);
-
     itemlist.append(idItem);
     itemlist.append(new QStandardItem(user->nickName));
     itemlist.append(new QStandardItem(user->userName));
@@ -162,39 +276,60 @@ static QList<QStandardItem*> GetUserItem(const std::shared_ptr<User>& user)
 
 void UserManagement::on_searchBtn_clicked()
 {
-    if (m_model->rowCount() > 0) {
-        m_model->removeRows(0, m_model->rowCount());
-    }
+    reload();
+}
 
+void UserManagement::reload()
+{
     auto userService = UserService::instance();
     if (!userService) {
         return;
     }
 
-    const QString keyword = ui->searchbox->text().trimmed();
-    QString gender;
-    QString remark;
-
+    //记录本次查询条件：翻页和排序翻转都按它重查，缓存失效后数据仍一致
+    m_keyword = ui->searchbox->text().trimmed();
+    m_gender.clear();
+    m_remark.clear();
     switch (ui->comboBox->currentIndex()) {
     case 1:
-        gender = QStringLiteral("男");
+        m_gender = QStringLiteral("男");
         break;
     case 2:
-        gender = QStringLiteral("女");
+        m_gender = QStringLiteral("女");
         break;
     case 3:
-        remark = QStringLiteral("超级管理员");
+        m_remark = QStringLiteral("超级管理员");
         break;
     default:
         break;
     }
 
-    const auto list = userService->search_users(keyword, gender, remark);
-    for (const auto& item : list) {
-        m_model->appendRow(GetUserItem(item));
+    //条件变了旧页缓存全部作废；总条数只查一次，翻页不再查
+    m_pageCache.clear();
+    m_pager->setTotalCount(userService->search_users_count(m_keyword, m_gender, m_remark));
+    loadPage(m_pager->currentPage());
+}
+
+void UserManagement::loadPage(int page)
+{
+    auto userService = UserService::instance();
+    if (!userService) {
+        return;
     }
 
-    applySort();
+    //优先命中内存缓存：翻过的页不查库，来回跳转瞬时完成
+    auto it = m_pageCache.constFind(page);
+    if (it == m_pageCache.constEnd()) {
+        it = m_pageCache.insert(page,
+            userService->search_users_page(page, kPageSize, m_keyword, m_gender, m_remark, m_descending));
+    }
+
+    if (m_model->rowCount() > 0) {
+        m_model->removeRows(0, m_model->rowCount());
+    }
+    for (const auto& user : it.value()) {
+        m_model->appendRow(GetUserItem(user));
+    }
     setBatchSelectMode(m_batchSelectMode);
 }
 
@@ -225,17 +360,14 @@ void UserManagement::on_inverted_order_clicked()
 	//普通按钮的 clicked(bool) 里 checked 永远是 false（除非 setCheckable），
 	//所以翻转不能放在 if(checked) 里，每次点击直接翻转
 	m_descending = !m_descending;
-	applySort();
+	//排序变了旧页缓存全部作废，按新顺序重查当前页
+	m_pageCache.clear();
+	loadPage(m_pager->currentPage());
 }
 
 void UserManagement::on_delete_batch_clicked()
-{   
-    setBatchSelectMode(!m_batchSelectMode);
-}
-
-void UserManagement::applySort()
 {
-	m_model->sort(0, m_descending ? Qt::DescendingOrder : Qt::AscendingOrder);
+    setBatchSelectMode(!m_batchSelectMode);
 }
 
 void UserManagement::showEvent(QShowEvent* event)
@@ -271,15 +403,18 @@ void UserManagement::setBatchSelectMode(bool enabled)
 {
 	m_batchSelectMode = enabled;
 
+	// 列本身常驻（固定 75px），复选框只在批量删除模式出现
+	if (auto* delegate = ui->UserView->itemDelegateForColumn(ColSelect)) {
+		static_cast<CheckBoxDelegate*>(delegate)->setCheckable(enabled);
+	}
+
 	for (int row = 0; row < m_model->rowCount(); ++row) {
-		auto* item = m_model->item(row, 0);
+		auto* item = m_model->item(row, ColSelect);
 		if (!item) {
 			continue;
 		}
-
-		item->setCheckable(enabled);
 		if (!enabled) {
-			item->setCheckState(Qt::Unchecked);
+			item->setData(false, kCheckRole);
 		}
 	}
 
@@ -298,9 +433,9 @@ void UserManagement::on_Confirm_clicked()
 {
 	QList<qint32> selectedIds;
 	for (int row = 0; row < m_model->rowCount(); ++row) {
-		const auto* item = m_model->item(row, 0);
-		if (item && item->checkState() == Qt::Checked) {
-			selectedIds.append(item->data(Qt::DisplayRole).toInt());
+		const auto* item = m_model->item(row, ColSelect);
+		if (item && item->data(kCheckRole).toBool()) {
+			selectedIds.append(item->data(kIdRole).toInt());
 		}
 	}
 
