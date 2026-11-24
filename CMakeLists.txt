@@ -48,9 +48,19 @@ set(PROJECT_SOURCES
     Module/FunctionMenu/UserManagement/UserManagement.h
     Module/FunctionMenu/UserManagement/UserManagement.cpp
     Module/FunctionMenu/UserManagement/UserManagement.ui
-    Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.h
+	Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.h
     Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.cpp
     Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.ui
+	
+
+    Module/FunctionMenu/RoleManagement/EditRole/RoleEditDlg.h
+    Module/FunctionMenu/RoleManagement/EditRole/RoleEditDlg.cpp
+    Module/FunctionMenu/RoleManagement/EditRole/RoleEditDlg.ui
+	Module/FunctionMenu/RoleManagement/RoleManagement.h
+	Module/FunctionMenu/RoleManagement/RoleManagement.cpp
+	Module/FunctionMenu/RoleManagement/RoleManagement.ui
+	
+	
 
     Module/FunctionMenu/Replenishing/Replenishing.h
     Module/FunctionMenu/Replenishing/Replenishing.cpp
@@ -66,6 +76,9 @@ set(PROJECT_SOURCES
     Module/Home/HomePage.ui
     Module/Home/HomePage.h
     Module/Home/HomePage.cpp
+	Module/Home/HelpCenter/HelpCenter.ui
+	Module/Home/HelpCenter/HelpCenter.h
+	Module/Home/HelpCenter/HelpCenter.cpp
     Module/Home/Personallnfo/PersonallnfoPage.ui
     Module/Home/Personallnfo/PersonallnfoPage.h
     Module/Home/Personallnfo/PersonallnfoPage.cpp
@@ -125,12 +138,16 @@ set(PROJECT_SOURCES
     Dao/UserDao.cpp
     Dao/DatabaseMap.h
     Dao/DatabaseMap.cpp
+    Dao/RoleDao.h
+    Dao/RoleDao.cpp
     Dao/SqlBuilder.hpp
 
     Service/UserService.h
     Service/UserService.cpp
     Service/MenuService.h
     Service/MenuService.cpp
+    Service/RoleService.h
+    Service/RoleService.cpp
     
 )
 

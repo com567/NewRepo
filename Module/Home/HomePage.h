@@ -6,10 +6,12 @@
 
 #include <QPointer>
 #include <QWidget>
+#include <functional>
+#include <memory>
+#include <type_traits>
 
 
 
-class PersonallnfoPage;
 class BreadcrumbBar;
 
 class NotifyTipManager;
@@ -43,8 +45,18 @@ public slots:
 private:
 	Ui::HomePageClass *ui;
 	//储存所有页面实例：key = 路由路径
+	//注意：这些页面被 addWidget 挂进 QStackedWidget 的 Qt 对象树，由父对象负责销毁，
+	//所以这里只能用 QPointer 做「弱引用观察」，不能用 unique_ptr 抢所有权。
 	QMap<QString,QPointer<QWidget>> m_pages;
-	QPointer<PersonallnfoPage> m_personalInfoPage{};
+
+	/* 个人头像菜单弹出的界面：同一时刻只允许打开一个。 */
+	std::unique_ptr<QWidget> m_personalPage;
+
+	/* 模板：打开个人菜单里的某个界面 T。
+	 *  - 当前是别的界面：reset 自动销毁旧窗口，再建新的（保证同时只有一个）
+	 * onCreated 可选，用于该界面专属的信号连接等初始化，只在「首次创建」时调用。 */
+	template<typename T>
+	void showPersonalPage(std::function<void(T*)> onCreated = {});
 
 	//顶部路径面包屑
 	BreadcrumbBar* m_breadcrumb{};
@@ -79,3 +91,43 @@ template<typename T>
 		ui->Content->addWidget(page);
 		return page;
 	}
+
+/* 个人菜单界面的「单槽位」模板实现（模板定义必须放在头文件，否则其他 .cpp 看不到）。
+ * 以后新增板块：只要写好界面类，在 initPersonalMenu 里加一行
+ *     showPersonalPage<XxxPage>();
+ * 不需要再加任何成员变量，也不会出现两个界面同时开着。 */
+template<typename T>
+inline void HomePage::showPersonalPage(std::function<void(T*)> onCreated)
+{
+	static_assert(std::is_base_of_v<QWidget, T>,
+		"showPersonalPage<T>: T 必须继承自 QWidget");
+
+	// 1) 槽位里正好是这个界面：激活复用，不重复创建
+	if (auto* current = dynamic_cast<T*>(m_personalPage.get())) {
+		if (current->isMinimized()) {
+			current->showNormal();
+		}
+		current->show();          // 点过界面上的关闭按钮只是隐藏，重新显示即可
+		current->raise();
+		current->activateWindow();
+		return;
+	}
+
+	// 2) 槽位里是别的界面（或为空）：reset 自动 delete 旧窗口。
+	//    必须先销毁再重建 —— 旧界面析构时 Coating 会摘掉视口钩子，
+	//    顺序反了会让新界面的遮罩挂到已经消失的窗口上。
+	m_personalPage.reset();
+
+	// 3) 创建新界面并交给 unique_ptr 独占。
+	//    绝不能设 Qt::WA_DeleteOnClose：那是 Qt 在 close() 时自己 delete，
+	//    和 unique_ptr 是两套所有权，退出时会 double free（堆破坏）。
+	//    不设它之后，close() 只隐藏窗口，对象仍在槽位里，下次点击走上面的复用分支。
+	auto owned = std::make_unique<T>();
+	T* page = owned.get();
+	m_personalPage = std::move(owned);   // unique_ptr<T> -> unique_ptr<QWidget>，QWidget 虚析构，安全
+
+	if (onCreated) {
+		onCreated(page);                  // 该界面专属的信号连接，只在首次创建时执行一次
+	}
+	page->show();
+}

@@ -1,0 +1,509 @@
+#include "RoleManagement.h"
+#include "EditRole/RoleEditDlg.h"
+#include "ContextHolder.h"
+#include "Domain/Entity/Role.hpp"
+#include "Service/RoleService.h"
+#include "Common/Widgets/PagingDevice/PagingDevice.h"
+#include "Common/Delegate/MappingDelegate.h"
+#include "Common/Delegate/ButtonDelegate.h"
+#include "Common/Notify/NotifyTipManager.h"
+#include "Common/Widgets/MsgBox/MsgBox.h"
+#include "Common/Utils/Coating.h"
+
+#include <QStyledItemDelegate>
+#include <QStyleOptionButton>
+#include <QStyleOption>
+#include <QApplication>
+#include <QStandardItem>
+#include <QModelIndex>
+#include <QShowEvent>
+#include <QMouseEvent>
+#include <QHeaderView>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QHBoxLayout>
+#include <QPainter>
+#include <QStyle>
+#include <stdexcept>
+
+namespace {
+	constexpr int kPageSize = 10;
+
+	// 批量选择框独占第 0 列，其余数据列整体后移一位（与 UserManagement 一致）
+	enum Column {
+		ColSelect = 0,		// 选择（独立列，固定 75px）
+		ColId,				// ID
+		ColName,			// 角色名称
+		ColKey,				// 权限标识
+		ColSort,			// 显示排序
+		ColCreationTime,	// 创建时间
+		ColCreator,			// 创建者
+		ColUpdateBy,			// 更新者
+		ColState,			// 状态
+		ColRemark,			// 备注
+		ColOperation		// 操作
+	};
+	constexpr int kSelectColumnWidth = 75;
+
+	// 勾选状态和行 ID 都放在自定义 role 里，不走 QStandardItem 自带的 CheckStateRole
+	constexpr int kCheckRole = Qt::UserRole + 1;
+	constexpr int kIdRole = Qt::UserRole + 2;
+
+	// 独立选择列的委托：复选框画在单元格正中，整格点击都能切换
+	// （与 UserManagement.cpp 内同名的局部类一致；它是 cpp 内类，没法跨 TU 复用）
+	class CheckBoxDelegate : public QStyledItemDelegate
+	{
+	public:
+		explicit CheckBoxDelegate(QObject* parent)
+			: QStyledItemDelegate(parent) {
+		}
+
+		void setCheckable(bool on) { m_checkable = on; }
+
+		void paint(QPainter* painter, const QStyleOptionViewItem& option,
+			const QModelIndex& index) const override
+		{
+			QStyledItemDelegate::paint(painter, option, index);
+			if (!m_checkable) {
+				return;
+			}
+
+			QStyleOptionButton box;
+			box.state = option.state & ~QStyle::State_HasFocus;
+			if (index.data(kCheckRole).toBool()) {
+				box.state |= QStyle::State_On;
+			}
+
+			QStyle* style = QApplication::style();
+			const int w = style->pixelMetric(QStyle::PM_IndicatorWidth, &box, option.widget);
+			const int h = style->pixelMetric(QStyle::PM_IndicatorHeight, &box, option.widget);
+			box.rect = QStyle::alignedRect(option.direction, Qt::AlignCenter,
+				QSize(w, h), option.rect);
+			style->drawControl(QStyle::CE_CheckBox, &box, painter, option.widget);
+		}
+
+		bool editorEvent(QEvent* event, QAbstractItemModel* model,
+			const QStyleOptionViewItem& option, const QModelIndex& index) override
+		{
+			if (m_checkable && event->type() == QEvent::MouseButtonRelease) {
+				auto* ev = static_cast<QMouseEvent*>(event);
+				if (ev->button() == Qt::LeftButton && option.rect.contains(ev->pos())) {
+					const bool checked = index.data(kCheckRole).toBool();
+					return model->setData(index, !checked, kCheckRole);
+				}
+			}
+			return QStyledItemDelegate::editorEvent(event, model, option, index);
+		}
+
+	protected:
+		void initStyleOption(QStyleOptionViewItem* option,
+			const QModelIndex& index) const override
+		{
+			QStyledItemDelegate::initStyleOption(option, index);
+			// 只让基类画单元格背景，内建复选框交给上面自己画，避免画出两个框
+			option->features &= ~QStyleOptionViewItem::HasCheckIndicator;
+		}
+
+	private:
+		bool m_checkable{ false };
+	};
+}   // namespace
+
+RoleManagement::RoleManagement(QWidget* parent)
+	: QWidget(parent)
+	, ui(new Ui::RoleManagementClass())
+	, m_model(new QStandardItemModel(this))
+{
+	ui->setupUi(this);
+	setAttribute(Qt::WA_StyledBackground);
+	ui->Confirm->hide();
+	ui->Cancel->hide();
+	ui->RoleView->setModel(m_model);
+	ui->RoleView->setAnimated(true);
+	ui->RoleView->setEditTriggers(QTreeView::NoEditTriggers);
+	ui->RoleView->setSelectionMode(QTreeView::NoSelection);
+	ui->RoleView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
+
+	auto mapping = new MappingDelegate(ui->RoleView);
+	mapping->addMapping({ "0","禁用",QColor(255,237,237),QColor(255,73,73),QColor(255,219,219) });
+	mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255) });
+
+	auto button = new ButtonDelegate(ui->RoleView);
+	button->addData(QPixmap(":/Resources/add.svg"), "新增");
+	button->addData(QPixmap(":/Resources/update.svg"), "修改");
+	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
+
+	connect(button, &ButtonDelegate::clicked, this,
+		[this](const QModelIndex& index, int buttonIndex) {
+			if (!index.isValid()) {
+				return;
+			}
+			auto role = index.data(Qt::UserRole).value<std::shared_ptr<Role>>();
+
+			if (buttonIndex == 0) {
+				on_Add_clicked();
+			}
+			else if (buttonIndex == 1) {
+				//修改角色：弹编辑框，保存成功后刷新列表
+				if (!ContextHolder::requireSuperAdmin(QStringLiteral("修改角色"))) {
+					return;
+				}
+				openEditDlg(role);
+			}
+			else if (buttonIndex == 2) {
+				if (!role) {
+					return;
+				}
+				if (!ContextHolder::requireSuperAdmin(QStringLiteral("删除角色"))) {
+					return;
+				}
+				auto box = m_delMsgBox();
+				box->setText(QStringLiteral("确定要停用角色「%1」吗？").arg(role->role_name));
+				// 复用的 MsgBox 每次 popup 前先断开旧连接，否则 Ok_clicked 槽会累积，
+				// 点第 N 次就会触发 N 个回调
+				QObject::disconnect(box.data(), nullptr, this, nullptr);
+				connect(box, &MsgBox::Ok_clicked, this, [this, box, role] {
+					if (!ContextHolder::isSuperAdmin()) {
+						return;   // 业务层兜底前的静默拒绝，不叠弹窗
+					}
+					bool ok = false;
+					QString error;
+					try {
+						ok = RoleService::instance()->deleteRoleById(role->role_id);
+					}
+					catch (const std::exception& e) {
+						error = QString::fromUtf8(e.what());
+					}
+					box->hide();
+					if (!error.isEmpty()) {
+						NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, error);
+					}
+					else if (ok) {
+						NotifyTipManager::instance()->addNotifyTip(
+							NotifyTipBox::IconType::Success, QStringLiteral("删除成功"));
+					}
+					else {
+						NotifyTipManager::instance()->addNotifyTip(
+							NotifyTipBox::IconType::Error, QStringLiteral("删除失败"));
+					}
+					on_searchBtn_clicked();
+					});
+				Coating::instance()->popup(box.data());
+			}
+		});
+
+	ui->RoleView->setItemDelegateForColumn(ColOperation, button);
+	ui->RoleView->setItemDelegateForColumn(ColState, mapping);
+
+	// 选择框单独占一列：委托交给 view 托管，需要时从 view 取，别往类里加成员
+	auto* checkDelegate = new CheckBoxDelegate(ui->RoleView);
+	ui->RoleView->setItemDelegateForColumn(ColSelect, checkDelegate);
+
+	Coating::instance()->setViewPort(this);
+
+	m_model->setHorizontalHeaderLabels({
+		"选择","ID","角色名称","权限标识","显示排序","创建时间","创建者","更新者","状态","备注","操作"
+		});
+	for (int i = 0; i < m_model->columnCount(); i++) {
+		ui->RoleView->header()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+	}
+
+	// 注意：on_*_clicked 槽由 setupUi 里的 connectSlotsByName 自动关联，
+	// 这里不要重复 connect（否则一次点击会触发两次槽）
+	connect(ui->Cancel, &QPushButton::clicked, this,
+		[this] { setBatchSelectMode(false); });
+
+	ui->RoleView->header()->setSectionResizeMode(ColSelect, QHeaderView::ResizeMode::Fixed);
+	ui->RoleView->header()->setSectionResizeMode(ColId, QHeaderView::ResizeMode::Fixed);
+	ui->RoleView->header()->setSectionResizeMode(ColName, QHeaderView::ResizeMode::Fixed);
+	ui->RoleView->header()->setSectionResizeMode(ColSort, QHeaderView::ResizeMode::Fixed);
+	ui->RoleView->header()->setSectionResizeMode(ColState, QHeaderView::ResizeMode::Fixed);
+	ui->RoleView->setColumnWidth(ColSelect, kSelectColumnWidth);
+	ui->RoleView->setColumnWidth(ColId, 80);
+	ui->RoleView->setColumnWidth(ColName, 150);
+	ui->RoleView->setColumnWidth(ColSort, 100);
+	ui->RoleView->setColumnWidth(ColState, 100);
+
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, &RoleManagement::on_searchBtn_clicked);
+	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &RoleManagement::on_searchBtn_clicked);
+
+	m_pager = new PagingDevice(ui->pager);
+	m_pager->setPageSize(kPageSize);
+	auto* pagerLay = new QHBoxLayout(ui->pager);
+	pagerLay->setContentsMargins(0, 0, 0, 0);
+	pagerLay->addWidget(m_pager);
+	connect(m_pager, &PagingDevice::pageChanged, this, &RoleManagement::loadPage);
+}
+
+RoleManagement::~RoleManagement()
+{
+	// 这些弹窗 Hide 时会被 Coating 摘掉 parent，Qt 对象树不再管它们；
+	// 用 QPointer 只是观察，析构时手动释放，避免每次弹窗都泄漏一个对象
+	if (m_editDlg) {
+		delete m_editDlg.data();
+	}
+	if (m_msgBox) {
+		delete m_msgBox.data();
+	}
+	if (m_batchDeleteMsgBox) {
+		delete m_batchDeleteMsgBox.data();
+	}
+	delete ui;
+}
+
+static QList<QStandardItem*> GetRoleItem(const std::shared_ptr<Role>& role)
+{
+	QList<QStandardItem*> itemlist;
+
+	// 第 0 列只放选择框；行 ID 也存这里，删除时不依赖 ID 列的显示值
+	auto selectItem = new QStandardItem();
+	selectItem->setData(false, kCheckRole);
+	selectItem->setData(role->role_id, kIdRole);
+	selectItem->setTextAlignment(Qt::AlignCenter);
+	selectItem->setEditable(false);
+	itemlist.append(selectItem);
+
+	auto idItem = new QStandardItem();
+	idItem->setData(role->role_id, Qt::DisplayRole);
+	idItem->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+	itemlist.append(idItem);
+	itemlist.append(new QStandardItem(role->role_name));
+	itemlist.append(new QStandardItem(role->role_key));
+	itemlist.append(new QStandardItem(QString::number(role->role_sort)));
+	itemlist.append(new QStandardItem(role->creation_time));
+	itemlist.append(new QStandardItem(role->creator));
+	itemlist.append(new QStandardItem(role->update_by));
+	itemlist.append(new QStandardItem(QString::number(role->user_state)));
+	itemlist.append(new QStandardItem(role->remark));
+
+	auto opItem = new QStandardItem();
+	opItem->setTextAlignment(Qt::AlignCenter);
+	opItem->setData(QVariant::fromValue(role), Qt::UserRole);
+	itemlist.append(opItem);
+
+	return itemlist;
+}
+
+void RoleManagement::on_searchBtn_clicked()
+{
+	reload();
+}
+
+void RoleManagement::reload()
+{
+	auto* service = RoleService::instance();
+	if (!service) {
+		return;
+	}
+
+	m_keyword = ui->searchbox->text().trimmed();
+	m_state.clear();
+	m_roleName.clear();
+	switch (ui->comboBox->currentIndex()) {
+	case 1:
+		m_state = QStringLiteral("1");
+		break;
+	case 2:
+		m_state = QStringLiteral("0");
+		break;
+	case 3:
+		m_roleName = ContextHolder::superAdminRole();
+		break;
+	default:
+		break;
+	}
+
+	//条件变了旧页缓存全部作废；总条数只查一次，翻页不再查
+	m_pageCache.clear();
+	m_pager->setTotalCount(service->search_roles_count(m_keyword, m_state, m_roleName));
+	loadPage(m_pager->currentPage());
+}
+
+void RoleManagement::loadPage(int page)
+{
+	auto* service = RoleService::instance();
+	if (!service) {
+		return;
+	}
+
+	auto it = m_pageCache.constFind(page);
+	if (it == m_pageCache.constEnd()) {
+		it = m_pageCache.insert(page,
+			service->search_roles_page(page, kPageSize, m_keyword, m_state, m_roleName, m_descending));
+	}
+
+	if (m_model->rowCount() > 0) {
+		m_model->removeRows(0, m_model->rowCount());
+	}
+	for (const auto& role : it.value()) {
+		m_model->appendRow(GetRoleItem(role));
+	}
+	setBatchSelectMode(m_batchSelectMode);
+}
+
+void RoleManagement::on_ResetBtn_clicked()
+{
+	ui->searchbox->clear();
+	ui->comboBox->setCurrentIndex(0);
+	on_searchBtn_clicked();
+}
+
+void RoleManagement::on_Renovate_clicked()
+{
+	on_searchBtn_clicked();
+}
+
+void RoleManagement::on_inverted_order_clicked()
+{
+	//普通按钮的 clicked(bool) 里 checked 永远是 false，每次点击直接翻转
+	m_descending = !m_descending;
+	m_pageCache.clear();
+	loadPage(m_pager->currentPage());
+}
+
+void RoleManagement::on_Hide_clicked()
+{
+	const bool wasVisible = ui->SearchBar->isVisible();
+	ui->SearchBar->setVisible(!wasVisible);
+	ui->Hide->setText(wasVisible
+		? QStringLiteral("显示搜索")
+		: QStringLiteral("隐藏搜索"));
+}
+
+void RoleManagement::on_delete_batch_clicked()
+{
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除角色"))) {
+		return;
+	}
+	setBatchSelectMode(!m_batchSelectMode);
+}
+
+void RoleManagement::on_Add_clicked()
+{
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增角色"))) {
+		return;
+	}
+	openEditDlg({});
+}
+
+void RoleManagement::openEditDlg(const std::shared_ptr<Role>& role)
+{
+	if (!m_editDlg) {
+		m_editDlg = new RoleEditDlg;
+		connect(m_editDlg.data(), &RoleEditDlg::sig_updated,
+			this, &RoleManagement::on_Renovate_clicked);
+	}
+	m_editDlg->setRole(role);
+	Coating::instance()->popup(m_editDlg.data());
+}
+
+void RoleManagement::showEvent(QShowEvent* event)
+{
+	QWidget::showEvent(event);
+	// Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上
+	Coating::instance()->setViewPort(this);
+	on_searchBtn_clicked();   // 每次进入页面自动刷新
+}
+
+QPointer<MsgBox> RoleManagement::m_delMsgBox()
+{
+	if (!m_msgBox) {
+		m_msgBox = new MsgBox(MsgBox::Warning);
+	}
+	return m_msgBox;
+}
+
+void RoleManagement::setBatchSelectMode(bool enabled)
+{
+	m_batchSelectMode = enabled;
+
+	// 列常驻（固定 75px），复选框只在批量删除模式出现
+	if (auto* delegate = ui->RoleView->itemDelegateForColumn(ColSelect)) {
+		static_cast<CheckBoxDelegate*>(delegate)->setCheckable(enabled);
+	}
+
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		auto* item = m_model->item(row, ColSelect);
+		if (!item) {
+			continue;
+		}
+		if (!enabled) {
+			item->setData(false, kCheckRole);
+		}
+	}
+
+	ui->Confirm->setVisible(enabled);
+	ui->Cancel->setVisible(enabled);
+	ui->SearchBar->setEnabled(!enabled);
+	ui->inverted_order->setEnabled(!enabled);
+	ui->Add->setEnabled(!enabled);
+	ui->Hide->setEnabled(!enabled);
+	ui->delete_batch->setEnabled(!enabled);
+
+	ui->RoleView->viewport()->update();
+}
+
+void RoleManagement::on_Confirm_clicked()
+{
+	QList<qint32> selectedIds;
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		const auto* item = m_model->item(row, ColSelect);
+		if (item && item->data(kCheckRole).toBool()) {
+			selectedIds.append(item->data(kIdRole).toInt());
+		}
+	}
+	if (selectedIds.isEmpty()) {
+		return;
+	}
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除角色"))) {
+		return;
+	}
+
+	if (m_batchDeleteMsgBox) {
+		m_batchDeleteMsgBox->deleteLater();
+	}
+	auto* box = new MsgBox(MsgBox::Warning);
+	box->setText(QStringLiteral("确定停用选中的 %1 个角色吗？").arg(selectedIds.size()));
+	m_batchDeleteMsgBox = box;
+
+	QObject::disconnect(box, nullptr, this, nullptr);
+	connect(box, &MsgBox::Ok_clicked, this, [this, box, selectedIds] {
+		if (!ContextHolder::isSuperAdmin()) {
+			return;
+		}
+
+		int deletedCount = 0;
+		QString error;
+		for (const qint32 id : selectedIds) {
+			try {
+				if (RoleService::instance()->deleteRoleById(id)) {
+					++deletedCount;
+				}
+			}
+			catch (const std::exception& e) {
+				error = QString::fromUtf8(e.what());   // 例如「内置超级管理员角色不能删除」
+			}
+		}
+
+		m_batchDeleteMsgBox = nullptr;
+		box->deleteLater();
+		setBatchSelectMode(false);
+		on_searchBtn_clicked();
+
+		if (!error.isEmpty()) {
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, error);
+		}
+		else if (deletedCount == selectedIds.size()) {
+			NotifyTipManager::instance()->addNotifyTip(
+				NotifyTipBox::IconType::Success, QStringLiteral("删除成功"));
+		}
+		else {
+			NotifyTipManager::instance()->addNotifyTip(
+				NotifyTipBox::IconType::Error,
+				QStringLiteral("部分删除失败，成功删除 %1/%2 个角色")
+					.arg(deletedCount).arg(selectedIds.size()));
+		}
+	});
+
+	Coating::instance()->popup(box);
+}

@@ -1,5 +1,24 @@
 #include "DatabaseMap.h"
 
+#include <QDate>
+#include <QVariant>
+
+namespace {
+
+	// creation_time 在库里可能是 DATE 也可能是 VARCHAR：
+	// QVariant 里装 QDate 时直接 toString() 会受 locale 影响（可能变成「11月11日」），
+	// 统一转成 yyyy-MM-dd 再交给界面显示。
+	QString dateText(const QVariant& value)
+	{
+		const QDate date = value.toDate();
+		if (date.isValid()) {
+			return date.toString(QStringLiteral("yyyy-MM-dd"));
+		}
+		return value.toString();
+	}
+
+}   // namespace
+
 namespace orm {
 	namespace mysql {
 		namespace user {
@@ -43,6 +62,22 @@ namespace orm {
 				menu->is_active = query.value("is_active").toInt();
 				menu->perms = query.value("perms").toString();
 				return menu;
+			}
+		}
+		namespace role {
+			std::shared_ptr<Role>from(const QSqlQuery& query) {
+				auto r = std::make_shared<Role>();
+				r->role_id = query.value("role_id").toInt();
+				r->role_name = query.value("role_name").toString();
+				r->role_key = query.value("role_key").toString();
+				r->role_sort = static_cast<quint8>(query.value("role_sort").toInt());
+				r->creation_time = dateText(query.value("creation_time"));
+				r->creator = query.value("creator").toString();
+				r->update_by = query.value("update_by").toString();
+				r->user_state = static_cast<quint8>(query.value("user_state").toInt());
+				r->is_unsubscribe = static_cast<quint8>(query.value("is_unsubscribe").toInt());
+				r->remark = query.value("remark").toString();
+				return r;
 			}
 		}
 	}

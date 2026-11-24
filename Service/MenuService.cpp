@@ -1,5 +1,6 @@
 #include "Common/Constants/UserConstant.hpp"
 #include "Common/Utils/StringUtils.h"
+#include "ContextHolder.h"
 #include "MenuService.h"
 #include <QSet>
 
@@ -70,6 +71,10 @@ std::shared_ptr<Menu> MenuService::NameSearch(const QString& name)
 
 bool MenuService::insertMenu(const std::shared_ptr<Menu>& menu)
 {
+	// 菜单写操作专属超管：UI 闸门只负责体验，业务层再兜一道防绕过
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
 	if (!menu) {
         throw std::runtime_error("menu is null");
 	}
@@ -102,6 +107,9 @@ bool MenuService::insertMenu(const std::shared_ptr<Menu>& menu)
 
 bool MenuService::DeleteMenu(const std::shared_ptr<Menu>& menu)
 {
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
 	if (!menu) {
 		return false;
 	}
@@ -123,6 +131,9 @@ static bool containsMenu(const QList<std::shared_ptr<Menu>>& subtree, quint32 ta
 
 bool MenuService::updateMenu(const std::shared_ptr<Menu>& menu)
 {
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
 	if (!menu) {
 		throw std::runtime_error("menu is null");
 	}

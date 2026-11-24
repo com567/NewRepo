@@ -272,6 +272,40 @@ bool UserDao::modify_phoneNumber(qint32 id, const QString& phone_number, const Q
 
 bool UserDao::delete_user_by_id(qint32 id, const QSqlDatabase& con)
 {
-	SqlDeleteBuilder del("Taoist_temple_user");
-	return del.whereEq("id", id).exec(con);
+	// 伪删除：不再 DELETE 整行，只把状态置 0（= 禁用）。
+	// 保留用户行是为了能追溯创建记录/头像等关联数据，也留了恢复余地；
+	// 上层接口名沿用 delete_*，但语义已经变成「停用」。
+	SqlUpdateBuilder up("Taoist_temple_user");
+	up.set("user_state", 0).whereEq("id", id);
+	if (!up.exec(con)) {
+		qDebug() << "UserDao::delete_user_by_id error";
+		return false;
+	}
+	return true;
+}
+
+bool UserDao::unsubscribe_user(qint32 id, const QString& password, const QSqlDatabase& con)
+{
+	if (id <= 0 || password.isEmpty()) {
+		return false;
+	}
+
+	// 一条 SQL 同时完成「验密码 + 伪删除」：
+	// - 密码放进 WHERE，比对在数据库里做，不把密码读回内存；项目现在就是明文存库
+	//   （register_user / LoginPage 都直接等值比对），所以这里保持一致，不擅自引入哈希；
+	// - user_state <> 0 保证只处理在册用户，重复注销不会再改一行；
+	// - numRowsAffected() 是判定成败的关键：密码错 / 用户不存在 / 已注销都是 0 行 → false；
+	// - 校验和更新原子完成，避免「先 SELECT 验密码、再 UPDATE」之间被改密码（TOCTOU）。
+	// 没用 SqlUpdateBuilder 是因为它不暴露受影响行数，无法区分「密码错」和「成功」。
+	QSqlQuery query(con);
+	query.prepare(QStringLiteral(
+		"UPDATE Taoist_temple_user SET user_state = 0 "
+		"WHERE id = ? AND password = ? AND user_state <> 0"));
+	query.addBindValue(id);
+	query.addBindValue(password);
+	if (!query.exec()) {
+		qDebug() << "UserDao::unsubscribe_user error:" << query.lastError().text();
+		return false;
+	}
+	return query.numRowsAffected() > 0;
 }

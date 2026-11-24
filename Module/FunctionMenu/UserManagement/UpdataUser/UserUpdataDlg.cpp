@@ -1,6 +1,7 @@
 #include "Common/Notify/NotifyTipManager.h"
 #include "Domain/Entity/User.hpp"
 #include "Service/UserService.h"
+#include "ContextHolder.h"
 #include "UserUpdataDlg.h"
 
 #include <QDate>
@@ -35,7 +36,7 @@ void UserUpdataDlg::setUser(const std::shared_ptr<User>& user)
 	ui->accountLbl->setText(user->userName);
 	ui->nickEdit->setText(user->nickName);
 	ui->genderBox->setCurrentIndex(user->gender);   //0保密/1男/2女 与实体枚举正好对齐
-	ui->roleBox->setCurrentIndex(user->remark == QStringLiteral("超级管理员") ? 1 : 0);
+	ui->roleBox->setCurrentIndex(ContextHolder::isSuperAdminRole(user->remark) ? 1 : 0);
 	ui->stateNormal->setChecked(user->user_state == 1);
 	ui->stateDisabled->setChecked(user->user_state != 1);
 	ui->phoneEdit->setText(user->phoneNumber);
@@ -45,11 +46,17 @@ void UserUpdataDlg::setUser(const std::shared_ptr<User>& user)
 		ui->birthEdit->setDate(birth);
 	else
 		ui->birthEdit->setDate(ui->birthEdit->minimumDate());  //未设置
+
+	// 角色是提权关键点：非超管连下拉框都不给动（正常流程下编辑框也不会被打开）
+	ui->roleBox->setEnabled(ContextHolder::isSuperAdmin());
 }
 
 void UserUpdataDlg::on_define_clicked()
 {
 	if (!m_user)return;
+	// 纵深防御：对话框若被别处复用，普通用户也不能提交任何修改。
+	// 用静默拒绝而非弹窗，避免和入口的 requireSuperAdmin 叠出两层提示
+	if (!ContextHolder::isSuperAdmin()) return;
 	if (ui->nickEdit->text().trimmed().isEmpty()) {
 		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "带*为必填项");
 		return;
@@ -63,7 +70,7 @@ void UserUpdataDlg::on_define_clicked()
 		? QString()
 		: ui->birthEdit->date().toString(QStringLiteral("yyyy-MM-dd"));
 	user->phoneNumber = ui->phoneEdit->text().trimmed();
-	user->remark = ui->roleBox->currentIndex() == 1 ? QStringLiteral("超级管理员") : QString();
+	user->remark = ui->roleBox->currentIndex() == 1 ? ContextHolder::superAdminRole() : QString();
 	user->user_state = ui->stateNormal->isChecked() ? 1 : 0;
 
 	try {

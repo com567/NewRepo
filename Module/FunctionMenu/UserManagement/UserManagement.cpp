@@ -6,11 +6,13 @@
 #include "UpdataUser/UserUpdataDlg.h"
 #include "Common/Utils/Coating.h"
 #include "Service/UserService.h"
+#include "ContextHolder.h"
+#include "Domain/Entity/User.hpp"
 #include "UserManagement.h"
 
 #include <QStyledItemDelegate>
 #include <QStyleOptionButton>
-#include <QStyleOption>
+#include <QStyleOptionViewItem>
 #include <QApplication>
 #include <QStandardItem>
 #include <QModelIndex>
@@ -19,7 +21,6 @@
 #include <QHeaderView>
 #include <QComboBox>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QHBoxLayout>
 #include <QPainter>
 #include <QStyle>
@@ -143,12 +144,15 @@ UserManagement::UserManagement(QWidget* parent)
 	connect(button, &ButtonDelegate::clicked, this, [this](const QModelIndex& index, int buttonIndex) {
 		if (!index.isValid())return;
 		auto user = index.data(Qt::UserRole).value<std::shared_ptr<User>>();
-		//添加
+		// 普通用户在管理页只读：所有写操作入口统一走 ContextHolder 的超管闸门
+		//添加（闸门放在 on_Add_clicked() 里，操作列与顶部 Add 共用同一入口）
 		if (buttonIndex == 0) {
 			on_Add_clicked();
 		}
 		else if (buttonIndex == 1) {
-			//修改用户：弹出编辑对话框，保存成功后刷新列表
+			//修改用户：弹出编辑对话框，保存成功后刷新列表。
+			// 这里必须拦：编辑框能把角色改成超管，放过就等于给普通用户开提权口子
+			if (!ContextHolder::requireSuperAdmin(QStringLiteral("修改用户"))) return;
 			if (m_updataDlg) {
 				m_updataDlg->deleteLater();
 			}
@@ -158,10 +162,25 @@ UserManagement::UserManagement(QWidget* parent)
 			Coating::instance()->popup(m_updataDlg);
 		}
 		else if (buttonIndex == 2) {
+			// 普通用户不开放删除：入口直接拦住并弹窗提醒，连确认框都不弹
+			if (!ContextHolder::requireSuperAdmin(QStringLiteral("删除用户"))) {
+				return;
+			}
+
 			auto box = m_delMsgBox();
+			// 确认框是复用的，每次弹出前先断开上一次的连接，
+			// 否则点第 N 次删除会触发 N 个 Ok_clicked 槽（各捕获不同的 user）
+			QObject::disconnect(box.data(), nullptr, this, nullptr);
 			Coating::instance()->popup(box);
 			connect(box, &MsgBox::Ok_clicked, this, [this, user] {
-				if (!UserService::instance()) {
+				// 确认框弹出期间身份若变化，这道守卫保证仍删不掉（内部回调静默拒绝）
+				if (!ContextHolder::isSuperAdmin()) {
+					return;
+				}
+				auto* userService = UserService::instance();
+				// 原来这里只判了 service 是否存在就直接报"删除成功"，
+				// 实际没调删除接口；一并补上真实删除和结果判断
+				if (!user || !userService || !userService->delete_user_by_id(user->id)) {
 					NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "删除失败");
 					return;
 				}
@@ -298,7 +317,7 @@ void UserManagement::reload()
         m_gender = QStringLiteral("女");
         break;
     case 3:
-        m_remark = QStringLiteral("超级管理员");
+        m_remark = ContextHolder::superAdminRole();
         break;
     default:
         break;
@@ -345,7 +364,9 @@ void UserManagement::on_Exploded_clicked(bool checked)
 
 void UserManagement::on_Add_clicked()
 {
-
+	// 操作列的「新增」和页面顶部的 Add 都走这里，闸门只放一处
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增用户"))) return;
+	// TODO: 新增用户对话框尚未实现，超管点了也不会写数据
 }
 
 
@@ -367,12 +388,19 @@ void UserManagement::on_inverted_order_clicked()
 
 void UserManagement::on_delete_batch_clicked()
 {
+	// 批量删除同样只允许超级管理员进入，普通用户点了只给提示
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除用户"))) {
+		return;
+	}
     setBatchSelectMode(!m_batchSelectMode);
 }
 
 void UserManagement::showEvent(QShowEvent* event)
 {
 	QWidget::showEvent(event);
+	// Coating 是全局单例，可能被其它页面 setViewPort 重新挂载；切回本页时改回来，
+	// 否则删除确认框和权限提示会显示到别的页面上（与 Replenishing 页同款处理）
+	Coating::instance()->setViewPort(this);
 	// 每次进入页面自动刷新，添加菜单后新分配的ID立即可见
 	on_searchBtn_clicked();
 }
@@ -431,6 +459,12 @@ void UserManagement::setBatchSelectMode(bool enabled)
 
 void UserManagement::on_Confirm_clicked()
 {
+	// 超管才可能进入批量模式，这里再兜一道：防止绕过 UI 直接触发槽
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除用户"))) {
+		setBatchSelectMode(false);
+		return;
+	}
+
 	QList<qint32> selectedIds;
 	for (int row = 0; row < m_model->rowCount(); ++row) {
 		const auto* item = m_model->item(row, ColSelect);
@@ -452,6 +486,14 @@ void UserManagement::on_Confirm_clicked()
 	m_batchDeleteMsgBox = box;
 
 	connect(box, &MsgBox::Ok_clicked, this, [this, box, selectedIds] {
+		// 真正执行删除前的最后一道防线（内部回调静默拒绝，不叠弹窗）
+		if (!ContextHolder::isSuperAdmin()) {
+			m_batchDeleteMsgBox = nullptr;
+			box->deleteLater();
+			setBatchSelectMode(false);
+			return;
+		}
+
 		auto* userService = UserService::instance();
 		if (!userService) {
 			NotifyTipManager::instance()->addNotifyTip(

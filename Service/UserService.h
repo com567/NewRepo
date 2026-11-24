@@ -37,7 +37,12 @@ public:
 	bool modify_dateBirth(const QString& date_birth );
 	bool modify_gender(const QString& gender );
 	bool modify_phoneNumber(const QString& phone_number );
-	/*bool delete_user(const QString& password );*/
+	/*
+	 * 注销当前登录用户自己的账号：UI 只传密码，id 从 ContextHolder 取，
+	 * 接口层面就杜绝「传别人 id 去注销别人」。底层调 UserDao::unsubscribe_user
+	 * 验密码 + 伪删除。这是账号自身流程，不归管理模块的超管闸门管。
+	 */
+	bool unsubscribe_self(const QString& password);
 	bool delete_user_by_id(qint32 id);
 
 	//管理员编辑用户：整行更新，昵称/手机号占用和格式校验失败会抛 std::runtime_error

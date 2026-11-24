@@ -56,7 +56,15 @@ public:
 	bool modify_dateBirth(qint32 id,const QString& date_birth, const QSqlDatabase& con = getConnection());
 	bool modify_gender(qint32 id,const QString& gender, const QSqlDatabase& con = getConnection());
 	bool modify_phoneNumber(qint32 id,const QString& phone_number, const QSqlDatabase& con = getConnection());
+	//伪删除：不 DELETE 整行，只把 user_state 置 0。函数名沿用上层接口，语义已是「停用」
 	bool delete_user_by_id(qint32 id, const QSqlDatabase& con = getConnection());
+
+	/*
+	 * 注销用户（用户自己的功能）：必须输入本人密码验证身份，通过后同样伪删除（user_state 置 0）。
+	 * 密码校验与状态更新在一条 SQL 里原子完成，靠受影响行数区分「密码错/不存在/已注销」和成功。
+	 * 注意：这里只认 id + 密码，「只能注销自己」由 UserService 用 ContextHolder 收口，别直接调它。
+	 */
+	bool unsubscribe_user(qint32 id, const QString& password, const QSqlDatabase& con = getConnection());
 
 };
 

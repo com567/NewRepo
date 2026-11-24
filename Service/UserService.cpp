@@ -16,13 +16,18 @@ UserService::~UserService()
 
 int UserService::maxCount()
 {
-	auto user = ContextHolder::instance()->getSelf();
-	if (!user)return 0;
-	return (user->remark == "超级管理员") ? 5000 : 500;
+	if (!ContextHolder::isLoggedIn())return 0;
+	return ContextHolder::isSuperAdmin() ? 5000 : 500;
 }
 
 bool UserService::updateUser(const std::shared_ptr<User>& user)
 {
+	// 管理页的用户编辑是超级管理员专属。UI 闸门只负责体验，业务层必须再兜一道：
+	// UserUpdataDlg 会把角色下拉直接写回 remark，这里不拦的话，
+	// 普通用户绕过界面直接调用就能把自己提成超管，前面所有闸门随之失效。
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
 	if (!user) {
 		throw std::runtime_error("user is null");
 	}
@@ -89,6 +94,10 @@ std::shared_ptr<User> UserService::searchNick_name(const QString& nick_name )
 }
 
 
+// 以下接口属于「账号自身流程」，不走管理页的超管闸门：
+// register_user / modify_password 在登录页调用（此时还没登录，谈不上超管），
+// modify_xxx 只允许改当前登录用户本人（isLoggedIn / isSelf 已校验），
+// unsubscribe_self 是用户注销自己（id 从 ContextHolder 取 + 密码校验）。
 bool UserService::register_user(const QString& account, const QString& password )
 {
 	if (account.size() == 0 || account.size() > 36)return false;
@@ -104,15 +113,15 @@ bool UserService::modify_password(const QString& account, const QString& new_pas
 bool UserService::modify_nickName(const QString& nick_name )
 {
 	if (nick_name.size() == 0 || nick_name.size() > 36)return false;
-	auto user=ContextHolder::instance()->getSelf();
-	return userService->modify_nickName(user->id,nick_name);
+	if (!ContextHolder::isLoggedIn())return false;
+	return userService->modify_nickName(ContextHolder::selfId(),nick_name);
 }
 
 bool UserService::modify_avatar(qint32 id, const QByteArray& data, const QString& format)
 {
     if (data.size() == 0)return false;
-	auto user = ContextHolder::instance()->getSelf();
-    if (user->id != id)return false;
+	// 只允许改自己的头像，判断收口在 ContextHolder
+	if (!ContextHolder::isSelf(id))return false;
 	auto path = Config::instance()->profilePath();
 	auto filename= QString::number(id) + "." + format;
 	QFile file(path +"/"+ filename);
@@ -127,29 +136,39 @@ bool UserService::modify_avatar(qint32 id, const QByteArray& data, const QString
 
 bool UserService::modify_dateBirth(const QString& date_birth )
 {
-	auto user = ContextHolder::instance()->getSelf();
-	return userService->modify_dateBirth(user->id,date_birth);
+	if (!ContextHolder::isLoggedIn())return false;
+	return userService->modify_dateBirth(ContextHolder::selfId(),date_birth);
 }
 
 bool UserService::modify_gender(const QString& gender )
 {
-	auto user = ContextHolder::instance()->getSelf();
-	return userService->modify_gender(user->id,gender);
+	if (!ContextHolder::isLoggedIn())return false;
+	return userService->modify_gender(ContextHolder::selfId(),gender);
 }
 
 bool UserService::modify_phoneNumber(const QString& phone_number )
 {
 	if( phone_number.size() != 11)return false;
-	auto user = ContextHolder::instance()->getSelf();
-	return userService->modify_phoneNumber(user->id,phone_number);
+	if (!ContextHolder::isLoggedIn())return false;
+	return userService->modify_phoneNumber(ContextHolder::selfId(),phone_number);
 }
 
-//bool UserService::delete_user(const QString& password )
-//{
-//	return userService->delete_user(password);
-//}
+bool UserService::unsubscribe_self(const QString& password)
+{
+	// 用户自己的功能：必须已登录，且 id 强制取当前登录用户，绝不接受外部传入，
+	// 否则拿到别人的密码就能注销别人。密码本身由 Dao 在更新语句里校验。
+	if (!ContextHolder::isLoggedIn() || password.isEmpty()) {
+		return false;
+	}
+	return userService && userService->unsubscribe_user(ContextHolder::selfId(), password);
+}
 
 bool UserService::delete_user_by_id(qint32 id)
 {
+	// 删除用户是超级管理员专属权限。UI 层的拦截只负责体验，
+	// 业务层必须再兜一道：即使别处直接调用、绕过界面也删不掉。
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
 	return userService && userService->delete_user_by_id(id);
 }

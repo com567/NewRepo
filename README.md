@@ -1,74 +1,550 @@
 # HdyStudentManager
 
+基于 **Qt 6 Widgets + C++20** 的道观管理系统桌面客户端（Windows / MSVC）。
+采用「界面层 → 服务层 → 数据访问层 → 领域模型」的分层结构，`Common/` 作为横切的基础设施层被各层复用。
 
-这是一个基于Qt和C++的道观管理系统
+> 本文是对当前代码状态的静态梳理，重点说明**目录结构、类清单、类之间的层次与关系**。
+> 路径一律相对项目根目录；所有 `.ui` 的顶层控件都是 `QWidget`（即使类名带 `Dlg`）。
 
-Qt默认不支持MySQL,所以要自己编译驱动，步骤如下：
-1.进入Qt安装目录，找到Src\qtbase\src\plugins\sqldrivers
-2.添加list(APPEND CMAKE_PREFIX_PATH "D:/Users/MySQL8.4.7")
-3.右击CmakeLists.txt,选择生成，最后将out文件夹下的mysql扩展复制到Qt安装目录下的plugins\sqldrivers文件夹中
+---
 
+## 目录
 
-运行方法：
-1.下载项目
-2.在项目目录下运行：qmake
-3.运行：make
-4.运行：./HdyStudentManager
+1. [项目速览](#1-项目速览)
+2. [构建与运行](#2-构建与运行)
+3. [分层架构](#3-分层架构)
+4. [目录结构](#4-目录结构)
+5. [类清单](#5-类清单)
+6. [类之间的关系](#6-类之间的关系)
+7. [关键约定](#7-关键约定)
+8. [已知遗留与未完成](#8-已知遗留与未完成)
 
-目录树结构：
-HdyStudentManager:主目录{
+---
 
-    一.Common:公共类  {	 
-           1.Base:基础类
-           2.Notify:提示类
-           3.Utils:工具类
-           4.Widgets:窗口类
-    }
-    
-    二.Resource:资源文件
+## 1. 项目速览
 
-    三.Dao:数据库访问对象{
-           1.UserDao:用户数据访问对象
-           2.DatabaseMap:数据库映射
-           3.SqlConnection:数据库连接
-    }
+| 项 | 内容 |
+| --- | --- |
+| 语言 / 标准 | C++20（`CMAKE_CXX_STANDARD 20`） |
+| UI 框架 | Qt 6 Widgets，链接 `Qt::Core / Gui / Sql / Widgets` |
+| 构建系统 | CMake ≥ 3.16 + `qt_add_executable`，AUTOUIC / AUTOMOC / AUTORCC |
+| 数据库 | MySQL，`QMYSQL` 驱动；两张业务表 `Taoist_temple_user`、`Function_menu` |
+| 界面描述 | `.ui` XML（uic 生成 `ui_*.h`）+ `.qrc` 资源 + 一份全局 `style.css` |
+| 设计模式 | CRTP 单例（`Singleton<T>`）、分层 Service/Dao、Qt 信号槽、Model/View + 自定义委托 |
+| 会话与权限 | `ContextHolder` 全局单例，普通用户在管理模块只读，超管才可写 |
 
-    四.Entity:实体{
-           User:用户实体
-    }
+**主要功能**：登录 / 注册 / 找回密码、由数据库菜单表驱动的动态左侧导航与面包屑、用户管理（分页 / 组合查询 / 排序 / 批量停用 / 编辑）、菜单管理（树形查询 / 增删改）、充值模拟支付、个人中心（资料 / 头像裁剪）、帮助中心。
 
-    五.Service:服务层{
-           UserService:服务器访问对象 
-    }
+---
 
-    六.Module:界面模组{
-           Home:首页
-           Login:登录页
-    }
+## 2. 构建与运行
 
-}
+### 2.1 环境
 
-类列表：
-1.LoginPage:登录界面
+- MSVC（本机 14.44）+ Windows SDK 10.0.26100.0 + Ninja
+  - 本机 SDK 装在 **`D:\Windows Kits\10`**（不是默认的 `C:\Program Files (x86)\Windows Kits\10`）。手工设 `INCLUDE`/`LIB` 指错盘会报 `fatal error C1083: 无法打开包括文件: "stddef.h"`，且所有 TU 一起挂，容易误判成代码问题。
+- Qt 6.11.1 `msvc2022_64`（`CMAKE_PREFIX_PATH` 指向它）
+- MySQL 客户端库（用于自行编译 `QMYSQL` 插件）
+- `CMakePresets.json` 里有一个隐藏预设 `Qt`，从环境变量 `QTDIR` 取 `CMAKE_PREFIX_PATH`；`qt.cmake` 为 Qt < 6.3 / < 6.0 提供 `qt_standard_project_setup` / `qt_add_executable` 的兼容宏。
 
-2.NotifyBox:提示框
-3.NotifyManager:提示框管理
-4.MsgBox:消息框
-5.ClickLabel:点击标签
-6.CaptchaMaker:验证码
-7.Coating:遮蔽层
-8.ClickLabel:自定义可点击验证码按键
-9.HoverButton:自定义可点击头像按键
-10.MsgBox:消息盒子
-11.Config:配置文件
-12.Defer:延迟调用
-13.Singleton:返回单例
+### 2.2 构建命令
 
-14.UserDao:数据层
-15.SqlConnection:连接层
+```bash
+# 配置（Ninja + MSVC，路径按本机实际安装位置调整）
+cmake -S . -B out/build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+      -DCMAKE_PREFIX_PATH="D:/Qt/6.11.1/msvc2022_64"
 
-16.HomePage:首页
+# 编译
+cmake --build out/build/debug
 
-17.UserService:服务层
+# 运行
+out/build/debug/HdyStudentManager.exe
+```
 
-18.MainWindow:主页
+> 旧版 README 里的 `qmake` / `make` 已不适用，本项目是 CMake 工程。
+
+**本机已知构建坑**：`vcvars64.bat` 依赖 `reg.exe`，会被安全策略拦截。可改用「手动设 `INCLUDE` / `LIB` / `PATH` + 直接调用 Ninja」的方式增量构建；`INCLUDE` 需 MSVC `include` 与 SDK `ucrt/um/shared/winrt`，`LIB` 需 MSVC `lib\x64` 与 SDK `ucrt\x64`、`um\x64`，`PATH` 需加 MSVC `bin\Hostx64\x64`、Qt `bin` 与 SDK `bin\x64`。
+
+`CMakeLists.txt` 末尾有一段**必须保留**的逻辑：用 `file(GLOB_RECURSE)` 收集全部项目 `.h/.hpp`，通过 `OBJECT_DEPENDS` 挂到每个 `.cpp` 上。原因是中文版 `cl.exe` 的 `/showIncludes` 输出 GBK，与 Ninja `rules.ninja` 里 UTF-8 的 `msvc_deps_prefix` 对不上，导致 Ninja 采集不到头文件依赖（`-t deps` 恒为 `#deps 0`）。后果是改 `.h` 不触发重编，不同 `.obj` 对同一类的 `sizeof` 认知不一致 → `new T` 按旧大小分配、构造函数按新大小写 → 堆越界。**新增 `.h/.hpp` 后需重新 configure 一次**。
+
+### 2.3 QMYSQL 驱动
+
+Qt 默认不带 MySQL 驱动，需要自行编译（原 README 记录的步骤，按 Qt 6 的 CMake 方式整理）：
+
+1. 打开 Qt 安装目录下 `Src\qtbase\src\plugins\sqldrivers` 的 CMake 工程；
+2. 让构建能找到 MySQL 客户端库，例如在 `CMakeLists.txt` 里加
+   `list(APPEND CMAKE_PREFIX_PATH "D:/Users/MySQL8.4.7")`；
+3. Configure + Build，把生成的 `qsqlmysql.dll`（及依赖的 `libmysql.dll`）复制到 Qt 的 `plugins\sqldrivers`。
+
+### 2.4 数据库与配置
+
+- 连接参数在 `Dao/SqlConnection.hpp` 的 `getConnection()` 中**硬编码**（host / port / 库名 / 账号 / 明文口令），各 Dao 方法以 `const QSqlDatabase& con = getConnection()` 作为尾参默认值。测试 DAO 逻辑时显式传入 `QSQLITE :memory:` 连接即可绕开远程 MySQL。
+- `config.ini` 只有 `[app] profile=...`，指定头像文件目录，由 `Config` 封装 `QSettings` 读写。
+- `Resource.qrc` 登记 27 项资源（图标 / 验证码底图 / `qss/style.css` / `transparent.png`），访问前缀为 `:/Resources/...`；`main.cpp` 启动时读 `:/Resources/qss/style.css` 设为全局样式表。`Resources/` 下另有若干未登记进 qrc 的图片（`avatar.jpg`、`home.svg`、`tsetMsg.webp` 等）。
+
+---
+
+## 3. 分层架构
+
+### 3.1 层次总图
+
+```mermaid
+flowchart TB
+    subgraph L0["① 入口与窗口外壳"]
+        MAIN["main.cpp<br/>QApplication + 全局 QSS"]
+        MW["MainWindow<br/>QStackedWidget：登录页 / 主页"]
+    end
+
+    subgraph L1["② 业务界面层 Module/"]
+        LOGIN["LoginPage"]
+        HOME["HomePage + Home"]
+        PERSONAL["PersonallnfoPage · HelpCenter"]
+        FUNC["UserManagement · MenuMgrPage · Replenishing"]
+        DLG["UserUpdataDlg · MenuAddDlg<br/>MenuUpdataDlg · PayDlg"]
+    end
+
+    subgraph L2["③ 横切基础设施 Common/ + ContextHolder"]
+        CTX["ContextHolder<br/>会话 / 身份 / 权限闸门"]
+        WIDGETS["Widgets：Navigation · BreadcrumbBar<br/>MsgBox · PagingDevice · AvatarChoose ..."]
+        INfra["Delegate · Notify · Utils<br/>Config · Base · Constants"]
+        COAT["Coating · NotifyTipManager<br/>（全局单例遮蔽层 / 通知）"]
+    end
+
+    subgraph L3["④ 服务层 Service/"]
+        US["UserService"]
+        MS["MenuService"]
+    end
+
+    subgraph L4["⑤ 数据访问层 Dao/"]
+        UD["UserDao"]
+        MD["MenuDao"]
+        SQL["SqlBuilder.hpp · DatabaseMap<br/>SqlConnection.hpp"]
+    end
+
+    subgraph L5["⑥ 领域模型 Domain/"]
+        ENT["Entity：User · Menu · Role"]
+        VO["Vo：RouterVo · MetaVo"]
+    end
+
+    DB[("MySQL<br/>Taoist_temple_user / Function_menu")]
+
+    MAIN --> MW
+    MW --> LOGIN
+    MW --> HOME
+    HOME --> PERSONAL
+    HOME --> FUNC
+    FUNC --> DLG
+
+    LOGIN -.-> CTX
+    FUNC -.-> CTX
+    HOME -.-> WIDGETS
+    LOGIN -.-> INfra
+    DLG -.-> COAT
+
+    LOGIN --> US
+    PERSONAL --> US
+    HOME --> MS
+    FUNC --> US
+    FUNC --> MS
+    DLG --> US
+    DLG --> MS
+
+    US --> UD
+    MS --> MD
+    UD --> SQL
+    MD --> SQL
+    UD --> DB
+    MD --> DB
+    UD -.-> ENT
+    MS -.-> VO
+    MD -.-> ENT
+```
+
+### 3.2 依赖规则
+
+| 层 | 允许依赖 | 不允许 |
+| --- | --- | --- |
+| ① 入口 / 外壳 | ②、③（`MainWindow.h` 另有一处未使用的 `Service/UserService.h` include，属历史遗留） | 直接写 SQL / 调 Dao |
+| ② 界面 | ③、④（Service）、⑤（实体 / VO，用于传参） | 直接写 SQL、直接调 Dao |
+| ③ 横切 | Qt、⑤（只读实体） | 依赖某个具体业务界面 |
+| ④ Service | ⑤、Dao、`ContextHolder` | 依赖界面类 |
+| ⑤ Dao | `SqlBuilder`、`DatabaseMap`、⑤ | 依赖 Service / 界面 |
+| ⑥ Domain | Qt 基础类型、`Config`（头像路径） | 依赖任何上层 |
+
+依赖方向严格自上而下，全项目**没有头文件循环包含**；`ContextHolder.h` 用 `struct User;` 前向声明切断与 `User.hpp` 的环。
+
+> 注意 `ContextHolder` 虽然放在根目录，但按职责属于③横切层：它是 UI 与 Service 共用的身份/权限单一来源。
+
+---
+
+## 4. 目录结构
+
+```
+HdyStudentManager/
+├── CMakeLists.txt              # 构建入口：qt_add_executable + OBJECT_DEPENDS 依赖补丁
+├── CMakePresets.json / CMakeUserPresets.json / qt.cmake   # Qt 预设与低版本兼容宏
+├── main.cpp                    # QApplication、加载全局 QSS、showMaximized MainWindow
+├── MainWindow.h/.cpp/.ui       # 顶层窗口外壳，QStackedWidget 两页（登录 / 主页）
+├── ContextHolder.h/.cpp        # 全局会话 + 身份/权限静态 API（横切层）
+├── config.ini / Resource.qrc / HdyStudentManager.rc / *.ico
+│
+├── Common/                     # ② 横切基础设施（被所有层复用）
+│   ├── Base/
+│   │   ├── Singleton.hpp       # CRTP 单例模板
+│   │   └── Defer.hpp           # 作用域守卫（当前未使用）
+│   ├── Config/Config.h/.cpp    # QSettings 封装，读写 config.ini / 头像目录
+│   ├── Constants/UserConstant.hpp  # 菜单类型与 ID 段位常量
+│   ├── Utils/
+│   │   ├── StringUtils.h/.cpp  # URL / 密码强度 / 首字母大写
+│   │   ├── Utils.h/.cpp        # 阴影、QModelIndex 祖先判定、编译期 OptionHash
+│   │   ├── CaptchaMaker.h/.cpp # 字符 / 四则运算验证码 + 随机账号
+│   │   └── Coating.h/.cpp      # 半透明遮蔽层 + 弹窗宿主（单例）
+│   ├── Delegate/               # 三个 QStyledItemDelegate
+│   │   ├── NavTreeDelegate.*   # 导航树自绘（当前未挂载）
+│   │   ├── MappingDelegate.*   # 值 → 圆角状态胶囊
+│   │   └── ButtonDelegate.*    # 单元格内图标按钮组，发 clicked(index, buttonIndex)
+│   ├── Notify/
+│   │   ├── NotifyTipBox.*      # 单条顶部通知（含 TipData）
+│   │   └── NotifyTipManager.*  # 通知队列 + 定位（单例）
+│   └── Widgets/                # 自定义控件（多数由 .ui 提升使用）
+│       ├── ClickLabel.* / HoverButton.* / ComboBox.* / IconButton/
+│       ├── MsgBox/             # 无边框确认框 + Ok_clicked
+│       ├── NavigationMenu/     # Navigation：QTreeView 导航树
+│       ├── Breadcrumb/         # BreadcrumbBar：路径面包屑
+│       ├── AvatarChoose/       # AvatarChoose(窗口) + AvatarChooseBox(裁剪画板)
+│       ├── PagingDevice/       # 分页条
+│       └── FloatingLayout/     # 流式布局（未加入 CMake，未使用）
+│
+├── Domain/                     # ⑥ 领域模型（全是 struct，header-only）
+│   ├── Entity/User.hpp / Menu.hpp / Role.hpp   # Role.hpp：角色实体，对应表 `role`
+│   └── Vo/RouterVo.hpp / MetaVo.hpp
+│
+├── Dao/                        # ⑤ 数据访问层
+│   ├── SqlConnection.hpp       # getConnection()：QMYSQL 连接参数
+│   ├── SqlBuilder.hpp          # 参数化 SELECT/UPDATE/DELETE/INSERT 构建器
+│   ├── DatabaseMap.h/.cpp      # QSqlQuery 行 → User / Menu / Role 的映射
+│   ├── UserDao.h/.cpp
+│   ├── MenuDao.h/.cpp
+│   └── RoleDao.h/.cpp          # 角色表 SQL（反引号表名，手写参数化 SQL）
+│
+├── Service/                    # ④ 服务层（业务校验 + 权限兜底）
+│   ├── UserService.h/.cpp
+│   ├── MenuService.h/.cpp
+│   └── RoleService.h/.cpp      # 角色业务校验 + 内置超管角色保护
+│
+├── Module/                     # ② 业务界面层
+│   ├── Login/LoginPage.*                       # 登录 / 注册 / 找回密码
+│   ├── Home/
+│   │   ├── HomePage.* / Home.*                 # 主框架 / 首页占位内容
+│   │   ├── Personallnfo/PersonallnfoPage.*     # 个人中心
+│   │   └── HelpCenter/HelpCenter.*             # 帮助与反馈
+│   └── FunctionMenu/
+│       ├── UserManagement/
+│       │   ├── UserManagement.*                # 用户列表（含文件内 CheckBoxDelegate）
+│       │   ├── UpdataUser/UserUpdataDlg.*      # 编辑用户
+│       │   └── AddUser/                        # 空目录，新增用户界面未实现
+│       ├── MenuMgrPage/
+│       │   ├── MenuMgrPage.*
+│       │   ├── AddMenu/MenuAddDlg.*
+│       │   └── UpdataMenu/MenuUpdataDlg.*      # 空壳（仅 setupUi）
+│       ├── RoleManagement/
+│       │   ├── RoleManagement.*                # 角色列表（复用用户管理布局）
+│       │   └── EditRole/RoleEditDlg.*          # 新增 / 修改角色共用弹窗
+│       └── Replenishing/
+│           ├── Replenishing.*                  # 充值金额选择
+│           └── PayDlg.*                        # 模拟支付三页
+│
+├── Module/Home/FunctionMenu/    # ⚠ 放错位置的整份 FunctionMenu 副本，未加入编译
+│                               #   不要改这里，也不要把它登记进 CMakeLists.txt
+│
+└── Resources/                  # 图标 svg / jpg / gif / png / webp
+    └── qss/style.css           # 全局样式表
+```
+
+---
+
+## 5. 类清单
+
+### 5.1 入口、窗口与业务界面（`Module/` 与根目录）
+
+| 类 | 基类 | 文件 | 职责 |
+| --- | --- | --- | --- |
+| `MainWindow` | `QWidget` | `MainWindow.*` | 顶层窗口；用 `stackedWidget` 在登录页与主页间切换，转发登录/退出信号 |
+| `LoginPage` | `QWidget` | `Module/Login/LoginPage.*` | 登录/注册/找回密码三面板；校验账号密码与验证码，成功后写 `ContextHolder::setSelf` 并 `emit sig_login_finished` |
+| `HomePage` | `QWidget` | `Module/Home/HomePage.*` | 主框架：导航、面包屑、头像菜单、内容区 `QStackedWidget Content` 路由分发 |
+| `Home` | `QWidget` | `Module/Home/Home.*` | 内容区首页占位（搜索框 + 标题），无业务逻辑 |
+| `PersonallnfoPage` | `QWidget` | `Module/Home/Personallnfo/*` | 个人中心：查看/修改昵称、性别、生日、手机号、头像 |
+| `HelpCenter` | `QWidget` | `Module/Home/HelpCenter/*` | 帮助与反馈静态页，无业务槽 |
+| `UserManagement` | `QWidget` | `Module/FunctionMenu/UserManagement/UserManagement.*` | 用户分页列表、组合查询、排序、单条/批量删除、进入编辑弹窗 |
+| `UserUpdataDlg` | `QWidget` | `.../UpdataUser/UserUpdataDlg.*` | 管理员编辑用户整行资料（含角色 `remark`，提权关键点） |
+| `MenuMgrPage` | `QWidget` | `.../MenuMgrPage/MenuMgrPage.*` | 菜单树查询、增删改入口、展开/收起 |
+| `MenuAddDlg` | `QWidget` | `.../AddMenu/MenuAddDlg.*` | 新增菜单表单，调 `MenuService::insertMenu` |
+| `MenuUpdataDlg` | `QWidget` | `.../UpdataMenu/MenuUpdataDlg.*` | **空壳**，仅 `setupUi`，全项目无业务调用 |
+| `Replenishing` | `QWidget` | `.../Replenishing/Replenishing.*` | 金额选择，弹 `PayDlg` |
+| `PayDlg` | `QWidget` | `.../Replenishing/PayDlg.*` | 支付方式 → 二维码 → 成功三页模拟支付；`hideEvent` 发 `finished()` |
+| `RoleManagement` | `QWidget` | `Module/FunctionMenu/RoleManagement/RoleManagement.*` | 角色列表：分页 / 组合查询 / 排序 / 批量停用 / 增删改入口；布局与委托复用 `UserManagement` |
+| `RoleEditDlg` | `QWidget` | `.../RoleManagement/EditRole/RoleEditDlg.*` | 新增 / 修改角色共用弹窗，保存走 `RoleService`，发 `sig_updated()` |
+| `CheckBoxDelegate` | `QStyledItemDelegate` | `UserManagement.cpp`、`RoleManagement.cpp` 各自**局部类** | 批量选择独立列（75px）的居中复选框，用 `kCheckRole / kIdRole` 自定义 role。cpp 内类无法跨 TU 复用，两个页面各有一份 |
+
+### 5.2 全局会话
+
+| 类 | 基类 | 文件 | 职责 |
+| --- | --- | --- | --- |
+| `ContextHolder` | `Singleton<ContextHolder>` | `ContextHolder.*` | 唯一状态 `shared_ptr<User> m_user`；统一提供 `superAdminRole / isSuperAdminRole / isLoggedIn / isSuperAdmin / isSelf / selfId / requireSuperAdmin`，`getSelf()` 仅在读写具体字段时用 |
+
+### 5.3 服务层与数据访问层
+
+| 类 / 函数 | 基类 | 文件 | 职责 |
+| --- | --- | --- | --- |
+| `UserService` | `Singleton<UserService>` | `Service/UserService.*` | 用户查询/分页/注册/改密/个人资料修改/注销/停用/编辑；校验与权限兜底 |
+| `MenuService` | `Singleton<MenuService>` | `Service/MenuService.*` | 菜单树组装、`Menu → RouterVo` 转换、增删改校验 |
+| `RoleService` | `Singleton<RoleService>` | `Service/RoleService.*` | 角色查询/新增/修改/停用；唯一性校验、内置超管角色保护、写操作超管兜底 |
+| `UserDao` | `Singleton<UserDao>` | `Dao/UserDao.*` | 用户表全部 SQL |
+| `MenuDao` | `Singleton<MenuDao>` | `Dao/MenuDao.*` | 菜单表全部 SQL、`NextFreeId` 分配 ID |
+| `RoleDao` | `Singleton<RoleDao>` | `Dao/RoleDao.*` | 角色表全部 SQL；表名 `` `role` `` 是 MySQL 关键字，手写参数化 SQL（不走 `SqlBuilder`） |
+| `getConnection()` | 自由函数 | `Dao/SqlConnection.hpp` | 创建/复用 `QMYSQL` 连接，各 Dao 方法默认实参 |
+| `orm::mysql::user::from` / `menu::from` / `role::from` | 自由函数 | `Dao/DatabaseMap.*` | `QSqlQuery` 行 → `User` / `Menu` / `Role`（性别中文 ↔ qint8、`DATE` → `yyyy-MM-dd` 等转换） |
+| `SqlConditions<Derived>` / `SqlSelectBuilder` / `SqlUpdateBuilder` / `SqlDeleteBuilder` / `SqlInsertBuilder` | CRTP 基类 | `Dao/SqlBuilder.hpp` | 参数化 SQL 构建：`whereEq / whereLike / whereLikeAny / whereBetween / orderBy / limit / offset / count()`，标识符白名单校验 |
+
+### 5.4 领域模型（`Domain/`，均为 `struct`）
+
+| 类型 | 文件 | 关键字段 |
+| --- | --- | --- |
+| `User` | `Domain/Entity/User.hpp` | `id / userName / nickName / password / gender / dateBirth / avatar / creationTime / creator / onlineTime / remark / phoneNumber / user_state / is_unsubscribe`；`avatarPixmap()` |
+| `Menu` | `Domain/Entity/Menu.hpp` | `function_id / function_name / parent_id / order_num / path / component / is_frame / menu_type / is_visible / is_active / perms` + `children` |
+| `Role` | `Domain/Entity/Role.hpp` | `role_id / role_name / role_key / role_sort / creation_time / creator / update_by / user_state / is_unsubscribe / remark`，字段均有默认初值 |
+| `RouterVo` | `Domain/Vo/RouterVo.hpp` | `name / path / rdeirct / component / hidden / meta / children`（前端路由 VO） |
+| `MetaVo` | `Domain/Vo/MetaVo.hpp` | `title / link`，构造时规范化 link（空 → `/`，外链原样，其余补 `/`） |
+
+> 前置声明这些类型必须写 `struct` 而不是 `class`（MSVC 装饰名区分 V/U，写错会 LNK2019）。
+
+### 5.5 横切基础设施 `Common/`
+
+| 类 | 基类 | 目录 | 职责 / 关键信号 |
+| --- | --- | --- | --- |
+| `Singleton<T>` | 模板 | `Base/` | `std::call_once` + `new T()`，返回裸指针、进程内不 delete |
+| `Defer` | — | `Base/` | 析构执行 `std::function`（未使用） |
+| `Config` | — | `Config/` | `QSettings` 封装；`instance()` **每次返回新的 `unique_ptr<Config>`**，不是单例 |
+| `UserConstant` | struct | `Constants/` | `TYPE_DIR/TYPE_BUTTON/TYPE_MENU`、ID 段位常量 |
+| `StringUtils` / `Utils` / `CaptchaMaker` | — | `Utils/` | 字符串校验 / 编译期哈希与阴影 / 验证码生成 |
+| `Coating` | `QWidget` + `Singleton<Coating>` | `Utils/` | 半透明遮罩 + 弹窗宿主；`setViewPort()` / `popup()`，ESC 关闭 |
+| `NavTreeDelegate` | `QStyledItemDelegate` | `Delegate/` | 导航树自绘（**未挂载**） |
+| `MappingDelegate` | `QStyledItemDelegate` | `Delegate/` | `addMapping()`，把状态值画成圆角胶囊 |
+| `ButtonDelegate` | `QStyledItemDelegate` | `Delegate/` | 单元格按钮组；`signal clicked(const QModelIndex&, int)` |
+| `NotifyTipBox` / `TipData` | `QWidget` / struct | `Notify/` | 单条通知；`signal disappeared(NotifyTipBox*)` |
+| `NotifyTipManager` | `QObject` + `Singleton<...>` | `Notify/` | 通知队列与定位；`signal newNotifyTip`，`slot slot_newNotifyTip` |
+| `ClickLabel` | `QLabel` | `Widgets/` | `clicked()` / `enter()` |
+| `HoverButton` | `QPushButton` | `Widgets/` | 头像悬停按钮（**未使用**） |
+| `ComboBox` | `QComboBox` | `Widgets/` | `QTreeView` 作下拉视图，点节点不收起 |
+| `IconButton` | `QPushButton` | `Widgets/IconButton/` | 图标+文字重绘，`Q_PROPERTY(int spacing)` |
+| `MsgBox` | `QWidget` | `Widgets/MsgBox/` | 确认框；`signal Ok_clicked()` |
+| `Navigation` | `QTreeView` | `Widgets/NavigationMenu/` | 由 `RouterVo` 树建 `QStandardItemModel`；`routeChanged(...)` / `navigationChanged(...)` / `slot_clicked` |
+| `BreadcrumbBar` | `QWidget` | `Widgets/Breadcrumb/` | `setCrumbs()`；`signal activated(int)`；内部 `CrumbLabel` |
+| `AvatarChoose` | `QWidget` | `Widgets/AvatarChoose/` | 头像裁剪窗口；`sig_avatar_affirm(QPixmap&)` |
+| `AvatarChooseBox` | `QWidget` | `Widgets/AvatarChoose/` | 裁剪画板；`pixmapChanged(const QPixmap)` |
+| `PagingDevice` | `QWidget` | `Widgets/PagingDevice/` | 分页条；`signal pageChanged(int)` |
+| `FloatingLayout` | `QWidget` | `Widgets/FloatingLayout/` | 自动换行流式布局（**未加入 CMake，未使用**） |
+
+---
+
+## 6. 类之间的关系
+
+### 6.1 界面装配层次（谁创建谁）
+
+```mermaid
+flowchart TB
+    APP["main.cpp"] --> MW["MainWindow"]
+    MW -->|".ui 提升控件"| LP["LoginPage"]
+    MW -->|".ui 提升控件"| HP["HomePage"]
+    MW -->|"QStackedWidget"| SW1["LoginPageContainer / HomePageContainer"]
+
+    HP -->|".ui 提升控件"| NAV["Navigation"]
+    HP -->|".ui 提升控件"| CRUMB["BreadcrumbBar"]
+    HP -->|".ui 提升控件"| CLICK["ClickLabel Head_portrait"]
+    HP -->|".ui 提升控件"| HOMEC["Home"]
+
+    HP -->|"QStackedWidget Content<br/>addPage&lt;T&gt;() 懒创建"| R["Replenishing"]
+    HP --> UM["UserManagement"]
+    HP --> MM["MenuMgrPage"]
+    HP --> RM["RoleManagement"]
+    HP -->|"未注册路由"| PH["占位 QWidget"]
+
+    HP -->|"showPersonalPage&lt;T&gt;()<br/>unique_ptr 单槽位"| PI["PersonallnfoPage / HelpCenter<br/>（同时只存在一个）"]
+
+    UM -->|"QPointer 观察 + Coating::popup"| UUD["UserUpdataDlg"]
+    UM -->|"子控件"| PAGER["PagingDevice"]
+    MM -->|"Coating::popup"| MAD["MenuAddDlg"]
+    RM -->|"Coating::popup"| RED["RoleEditDlg（复用单实例）"]
+    RM -->|"子控件"| RPAGER["PagingDevice"]
+    R -->|"Coating::popup"| PAY["PayDlg"]
+    PI -->|"Coating::popup"| AC["AvatarChoose → AvatarChooseBox"]
+    UUD & MAD & RED & PAY & AC --> COAT["Coating（单例遮蔽层）"]
+```
+
+`.ui` 的自定义控件提升关系（`uic` 生成 `ui_*.h` 时把对应头文件 include 进来）：
+
+| 宿主 `.ui` | 提升为 | 头文件 |
+| --- | --- | --- |
+| `MainWindow.ui` | `LoginPage` / `HomePage` | `Module/Login/LoginPage.h`、`Module/Home/HomePage.h` |
+| `HomePage.ui` | `Navigation` / `BreadcrumbBar` / `ClickLabel` / `Home` | `Common/Widgets/...`、`Module/Home/Home.h` |
+| `LoginPage.ui`、`PersonallnfoPage.ui` | `ClickLabel` | `Common/Widgets/ClickLabel.h` |
+| `MenuMgrPage.ui` | `IconButton` | `Common/Widgets/IconButton/IconButton.h` |
+| `MenuAddDlg.ui` | `ComboBox` | `Common/Widgets/ComboBox.h` |
+| `AvatarChoose.ui` | `AvatarChooseBox` | `Common/Widgets/AvatarChoose/AvatarChooseBox.h` |
+
+**两级 `QStackedWidget`**：外层 `MainWindow::stackedWidget`（登录 ↔ 主页），内层 `HomePage::Content`（首页 + 动态业务页）。`HomePage::showPage()` 在 `setCurrentWidget` 前会检查 `indexOf(page) < 0` 并补 `addWidget`，避免内容区白屏。
+
+### 6.2 三条核心链路
+
+**① 启动 / 登录**
+
+```
+main() → 加载 :/Resources/qss/style.css → MainWindow 构造
+   → NotifyTipManager::setViewPort(this) → 默认显示 LoginPageContainer
+LoginPage::on_LoginBtn1_clicked()
+   → UserService::searchUser_name() → UserDao::searchUser_name() → SELECT ... WHERE user_name=?
+   → 校验密码 + 验证码 → ContextHolder::setSelf(user) → emit sig_login_finished()
+MainWindow → setCurrentWidget(HomePageContainer) → HomePage::AvatarChanged()
+   → emit sig_login_success() → NotifyTipManager 弹「登录成功」
+HomePage 构造时：initNavigation() → MenuService::GetRouters() → 菜单表 → showHome()
+```
+
+**② 菜单驱动路由**
+
+```
+Function_menu 表 → MenuDao::GetMenuTree()（is_active=1，平铺）
+   → MenuService::setChild() 建 Menu 树 → BuildMenus() 转 RouterVo/MetaVo 树
+   → Navigation::setRouterVo() 建 QStandardItemModel（RouterVo 存 Qt::UserRole）
+点击节点 → Navigation::routeChanged(chain) → HomePage::slot_route_changed()
+   → 外链(http) → QDesktopServices::openUrl，内容区不动
+   → 首页路径 → showHome()
+   → 其它 → normalizeRoute() → Utils::OptionHash 编译期哈希分派：
+        /system/Replenishing        → Replenishing
+        /system/management/user     → UserManagement
+        /system/management/menu     → MenuMgrPage
+        /system/management/role     → RoleManagement（另有 /system/role 等别名，
+                                       default 里对含 "role" 的路径做兜底）
+        default                     → addPlaceholderPage() 占位页
+   → showPage() + updateBreadcrumb() → BreadcrumbBar::setCrumbs()
+```
+
+已注册路由与页面类一一对应，页面按 `key = 规范化路径` 缓存在 `m_pages`，**懒创建、复用不重复 new**。新增业务页 = 写界面类 + 在 `pageForRoute()` 的 `switch` 里加一个 `case`。**菜单表 `Function_menu` 里必须存在 `is_active=1` 的对应记录**，否则导航里根本看不到入口。
+
+**④ 角色管理链路（与用户管理同构，多一层内置角色保护）**
+
+```
+RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDelegate
+   → RoleService::search_roles_page/count → RoleDao（表 `role`，反引号）
+   → 列表 11 列：选择/ID/角色名称/权限标识/显示排序/创建时间/创建者/更新者/状态/备注/操作
+新增/修改 → requireSuperAdmin → RoleEditDlg → RoleService::insertRole/updateRole
+   → 角色名与权限标识唯一性校验、内置超管角色只读保护 → RoleDao::insert_role/update_role
+删除/批量删除 → requireSuperAdmin → Ok_clicked 静默兜底
+   → RoleService::deleteRoleById → UPDATE `role` SET user_state = 0（伪删除）
+```
+
+**③ 写操作与权限（以删除用户为例）**
+
+```
+UserManagement 操作列 ButtonDelegate::clicked(index, 2)
+ → ContextHolder::requireSuperAdmin("删除用户")   ← UI 闸门，非超管弹 MsgBox 提醒并返回 false
+ → MsgBox 确认 → Ok_clicked 回调内 isSuperAdmin() 二次兜底
+ → UserService::delete_user_by_id(id)            ← Service 再校验 isSuperAdmin()
+ → UserDao::delete_user_by_id(id)
+ → UPDATE Taoist_temple_user SET user_state = 0 WHERE id = ?   ← 伪删除，整行保留
+```
+
+`MenuMgrPage` 的增 / 改 / 删、`UserManagement` 的新增 / 修改 / 删除 / 批量删除走同一套「**UI 闸门 + 业务层静默拒绝**」双保险；`UserUpdataDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
+
+> 例外：`register_user` / `modify_password` 在登录页（未登录）调用，`modify_xxx` / `unsubscribe_self` 只允许改当前登录用户本人，`PersonallnfoPage` 改自己资料属账号自身流程 —— 这些都**不加**超管闸门。
+
+### 6.3 信号槽关系总表
+
+| 发送方 · 信号 | 接收方 / 位置 |
+| --- | --- |
+| `LoginPage::sig_login_finished` | `MainWindow` → 切到主页、刷新头像 |
+| `MainWindow::sig_login_success` | `MainWindow` → `NotifyTipManager` 弹通知 |
+| `HomePage::sig_quit_login` | `MainWindow` → 切回登录页 |
+| `Navigation::routeChanged(routers)` | `HomePage::slot_route_changed`（**页面切换唯一入口**） |
+| `BreadcrumbBar::activated(int)` | `HomePage::onCrumbActivated` |
+| `ClickLabel::enter` / `clicked()` | `HomePage`（弹个人菜单）/ `LoginPage`、`PersonallnfoPage` |
+| `ButtonDelegate::clicked(index, idx)` | `UserManagement`、`MenuMgrPage`（0/1/2 = 新增/修改/删除） |
+| `PagingDevice::pageChanged(int)` | `UserManagement::loadPage` |
+| `MsgBox::Ok_clicked()` | 单条/批量删除确认回调；`ContextHolder::requireSuperAdmin` 的权限提示框**刻意不接** |
+| `UserUpdataDlg::sig_updated()` | `UserManagement::on_Renovate_clicked` |
+| `RoleEditDlg::sig_updated()` | `RoleManagement::on_Renovate_clicked`（只在首次创建弹窗时连一次） |
+| `PayDlg::finished()` | `Replenishing::clearSelection` |
+| `AvatarChoose::sig_avatar_affirm(QPixmap&)` | `PersonallnfoPage` → `UserService::modify_avatar` |
+| `AvatarChooseBox::pixmapChanged(QPixmap)` | `AvatarChoose` 预览 |
+| `PersonallnfoPage::sig_avatar_update(QPixmap)` | `HomePage` 更新右上角头像 |
+| `NotifyTipBox::disappeared(self)` | `NotifyTipManager` → `removeOne + deleteLater` |
+| `NotifyTipManager::newNotifyTip` | 自连 `slot_newNotifyTip` |
+| `Navigation::navigationChanged`、`HoverButton::enter/leave` | **当前无接收方** |
+
+各页面的 `on_XXX_clicked()` 槽没有显式 `connect`，靠 `setupUi()` 里的 `QMetaObject::connectSlotsByName` 按命名自动关联。
+
+### 6.4 所有权与生命周期（最容易出事的一块）
+
+| 对象 | 谁拥有 | 代码里的容器 | 规则 |
+| --- | --- | --- | --- |
+| `QStackedWidget` 里的路由页（`Replenishing` / `UserManagement` / `MenuMgrPage` / 占位页） | Qt 父对象树（`addWidget` 接管） | `QMap<QString, QPointer<QWidget>> m_pages` | `QPointer` 只是**弱引用观察**，绝不能用 `unique_ptr`/`shared_ptr`，否则双重释放 |
+| 头像菜单弹出的独立窗口（`PersonallnfoPage` / `HelpCenter`） | 标准 C++ 智能指针 | `std::unique_ptr<QWidget> m_personalPage` | 单槽位模板 `showPersonalPage<T>()`：同类复用、异类 `reset()` 销毁旧窗口；**不能设 `WA_DeleteOnClose`**（Qt delete 与 `unique_ptr` 各删一次 → 堆破坏），`close()` 只隐藏 |
+| 复用弹窗（`MsgBox`、`UserUpdataDlg`、`PayDlg`、`AvatarChoose`） | `Coating::popup()` 挂成 Coating 子对象 | `QPointer` 观察 | 每次 `popup` 前先 `disconnect(box, nullptr, this, nullptr)`，防止 `Ok_clicked` 槽累积 |
+| `Coating` / `NotifyTipManager` / 各 Service / Dao / `ContextHolder` | `Singleton<T>` 静态裸指针，进程退出才回收 | — | `Coating::setViewPort()` 用 `QObject::destroyed` 信号在父对象删 children **之前** `setParent(nullptr)` 摘钩，避免单例变野指针；`QEvent::Destroy` 不经过 `eventFilter`，不能用它 |
+| `QMenu* m_personalMenu`、`m_model(this)`、`m_pager(ui->pager)` | Qt 父子对象树 | 裸指针（非拥有） | 有 parent 就不上智能指针 |
+
+**使用 `Coating::popup()` 的页面**都要在 `showEvent()` 里 `Coating::instance()->setViewPort(this)`：Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上。`UserManagement`、`MenuMgrPage`、`Replenishing`、`PersonallnfoPage` 均已补。
+
+### 6.5 单例清单
+
+继承 `Singleton<T>` 的 9 个类：`ContextHolder`、`UserDao`、`MenuDao`、`RoleDao`、`UserService`、`MenuService`、`RoleService`、`Coating`、`NotifyTipManager`。
+`Config::instance()` 是另一套实现（返回新的 `unique_ptr`，每次新建）；`UserService` 用 `shared_ptr<UserDao>` 接管单例裸指针，因两者同为单例、进程内不析构，目前不会触发 delete，但属于口径不一致的隐患。
+
+---
+
+## 7. 关键约定
+
+- **include 顺序**：自定义头文件 `"xxx.h"`（含 `ui_xxx.h`）写在库头文件 `<QWidget>` 之前，全项目统一。
+- **实体前置声明**：`User` / `Menu` / `RouterVo` / `MetaVo` 都是 `struct`，前置声明必须写 `struct`。
+- **UI 结构**：每个 `.ui` 根 widget 下必须先垫一层 plain `QWidget`（如 `bg` / `Function_zone`）承载白底圆角样式，内容控件放进它的布局，不允许直接拼在顶层布局上（顶层是自定义 QWidget 子类，样式表背景默认不生效）。
+- **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。
+- **删除用户 = 伪删除**：`UserDao::delete_user_by_id()` 是 `UPDATE ... SET user_state = 0`，整行保留；注销 `unsubscribe_user(id, password, con)` 用一条
+  `UPDATE ... SET user_state = 0 WHERE id = ? AND password = ? AND user_state <> 0`
+  靠 `numRowsAffected() > 0` 原子完成验密 + 停用；`UserService::unsubscribe_self()` 的 id 强制取 `selfId()`，UI 只传密码。**密码按项目现状明文存库，不要擅自引入哈希**。
+- **角色表名**：`role` 是 MySQL 8 关键字，所有 SQL 写成 `` `role` ``（带反引号）。`SqlBuilder::validIdentifier()` 只允许 `[A-Za-z0-9_]`，会拒绝带反引号的表名，所以 `RoleDao` 手写成参数化 SQL：表/列名写死在代码里，值一律走 `?` 占位符。表名集中在 `Dao/RoleDao.h` 的 `kRoleTableName`，换库表名只改这一处。
+- **内置角色保护**：`role.sql` 里的 `超级管理员 / admin` 角色不允许删除、停用，也不允许改名称与权限标识，否则用户表 `remark` 里的「超级管理员」会失去对应角色、整套权限判定悬空。保护在 `RoleService` 业务层，UI 只是把控件置灰。
+- **测试 DAO**：显式传 `QSQLITE :memory:` 连接，默认实参 `getConnection()` 不会被求值，不会连远程 MySQL。SQLite 也认反引号，角色 DAO 的 SQL 可以直接在内存库里跑通。
+- **改 `.h` 会触发全量重编**（`OBJECT_DEPENDS`），尽量别往窗口类头文件里加私有成员；能从 `ui` 取的指针就别存成员。
+
+---
+
+## 8. 已知遗留与未完成
+
+**功能未接线 / 空壳**
+
+- `UserManagement::on_Add_clicked()`（新增用户）仍为空实现，`Module/FunctionMenu/UserManagement/AddUser/` 是空目录。
+- `MenuUpdataDlg` 已加入 `CMakeLists.txt` 但只有 `setupUi`，菜单「修改」入口仅做权限校验，无后续实现。
+- `UserService::unsubscribe_self()` 底层已就绪，**尚无 UI 调用点**。
+- `Home` 的搜索框、`HelpCenter` 的按钮均无业务逻辑；`HomePage::setCurrentPage()` 无调用者。
+- 充值 / 支付是本地模拟流程，没有接真实支付。
+
+**编译进工程但未使用**：`NavTreeDelegate`（未 `setItemDelegate`，且引用了 qrc 中不存在的 `:/Resource/icons/arrow-*.svg`）、`HoverButton`、`Defer`、`Navigation::navigationChanged`、`MenuService::is_Perm`、`FloatingLayout`（`.h/.cpp` **未加入 CMakeLists.txt**）。`Module/FunctionMenu/UserManagement/AddUser/` 是空目录。
+
+**目录与 Git 状态**：`Module/Home/FunctionMenu/` 是放错位置的一整份 `FunctionMenu` 副本（含 RoleManagement 空壳），**未加入编译、不要改、也不要登记进 CMakeLists.txt**；它恰好保留了 2026-11-10 权限改动后的原版代码，曾用于恢复被误还原的文件。`Module/Home/HelpCenter/`、`Domain/Entity/Role.hpp`、`Module/FunctionMenu/RoleManagement/`、`Dao/RoleDao.*`、`Service/RoleService.*` 目前仍是 Git 未跟踪（untracked）状态，提交前记得 `git add`。
+
+**角色管理待确认项**：`D:/Desktop/role.sql` 只有两条 `INSERT`（`普通用户/common/1`、`超级管理员/admin/2`），没有 `CREATE TABLE`；建表语句按 `Role.hpp` 的列注释推定后写在 `Dao/RoleDao.h` 的注释里，列名已和 INSERT 核对一致。还需确认 `Function_menu` 表里「角色管理」菜单的 `path` 与 `is_active=1`，否则导航里看不到入口（`HomePage::pageForRoute` 已对含 `role` 的路径做兜底）。
+
+**口径 / 一致性问题**
+
+- `LoginPage` 未检查 `user_state`，伪删除或已注销的账号仍可能登录；用户列表也未过滤 `user_state = 0`。
+- `MenuDao::DeleteMenu()` 仍是真 `DELETE`，与用户的伪删除策略不一致；`is_unsubscribe` 字段只读不写。
+- `MenuService::GetMenuTree()` 走 `Dao::GetMenuList()`（不过滤 `is_active`），`GetRouters()` 走 `Dao::GetMenuTree()`（只取 `is_active=1`），两者口径不同。
+- `Config::instance()` 不是进程级单例；`UserService` 用 `shared_ptr` 接管单例裸指针。
+- `RouterVo::rdeirct` 拼写错误；`Menu.hpp` 缺 `#include <memory>`，靠传递包含才编译过。
+- 退出登录未清空 `ContextHolder::m_user`。
+- `getSelf()` 返回非 `const shared_ptr<User>`，内存态 `remark` 可被改写。
+- `Dao/SqlConnection.hpp` 硬编码数据库地址与明文账号口令；上线前必须外置为配置。
+- `LoginPage::on_LoginBtn1_clicked()` 里 `user->user_state` 的判断在 `!user` 判空之前，存在空指针解引用风险。
+
+---
+
+_维护提示：新增业务页面时，改动集中在 `Module/` 下新增界面类、`HomePage::pageForRoute()` 加一条 `case`、`CMakeLists.txt` 的 `PROJECT_SOURCES` 登记三个文件，然后重新 configure（新增了 `.h`）。_

@@ -1,8 +1,10 @@
 #include "Module/FunctionMenu/UserManagement/UserManagement.h"
 #include "Module/FunctionMenu/Replenishing/Replenishing.h"
 #include "Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h"
+#include "Module/FunctionMenu/RoleManagement/RoleManagement.h"
 #include "Common/Widgets/NavigationMenu/Navigation.h"
 #include "Common/Widgets/Breadcrumb/BreadcrumbBar.h"
+#include "Module/Home/HelpCenter/HelpCenter.h"
 #include "Personallnfo/PersonallnfoPage.h"
 #include "Common/Utils/StringUtils.h"
 #include "Service/MenuService.h"
@@ -173,7 +175,18 @@ QWidget* HomePage::pageForRoute(const QString& path,const QString& title)
 			return addPage<UserManagement>(key);
 		case Utils::OptionHash("/system/management/menu"):
 			return addPage<MenuMgrPage>(key);
+		case Utils::OptionHash("/system/management/role"):
+			return addPage<RoleManagement>(key);
+		case Utils::OptionHash("/system/role"):
+		case Utils::OptionHash("/system/management/roles"):
+			return addPage<RoleManagement>(key);
 		default:
+			// 菜单表里角色管理 path 的写法可能和上面都不完全一致，
+			// 只要带 role 就交给角色管理页，别掉进「页面尚未实现」占位页。
+			// 确认库里 Function_menu 的实际 path 后，建议把它补成一条精确 case。
+			if (key.contains(QLatin1String("role"), Qt::CaseInsensitive)) {
+				return addPage<RoleManagement>(key);
+			}
 			// 没注册过页面的路由：给个占位页，别让内容区变空白
 			return addPlaceholderPage(key, title);
 	}
@@ -304,27 +317,18 @@ void HomePage::initPersonalMenu()
 	m_personalMenu=new QMenu(this);
 	m_personalMenu->setFixedSize(250, 135);
 	m_personalMenu->addSeparator();
+	// 每个板块只要一行：模板负责创建/复用/销毁，专属的信号连接通过回调传入。
+	// 以后新增板块（如「实名认证」「安全设置」），写好界面类后照抄这一行即可，
+	// 不用再加 m_xxxPage 之类的成员变量。
 	m_personalMenu->addAction("个人中心", [this] {
-		if (m_personalInfoPage) {
-			if (m_personalInfoPage->isMinimized())
-				m_personalInfoPage->showNormal();
-			m_personalInfoPage->raise();
-			m_personalInfoPage->activateWindow();
-			return;
-		}
-
-		// 首次创建
-		m_personalInfoPage = new PersonallnfoPage;
-		// 关闭时自动 delete，QPointer 会在对象销毁后自动置为 nullptr
-		m_personalInfoPage->setAttribute(Qt::WA_DeleteOnClose);
-
-		connect(m_personalInfoPage, &PersonallnfoPage::sig_avatar_update, this, [this](const QPixmap& pixmap)
-			{
-				ui->Head_portrait->setPixmap(pixmap);
-				ui->Head_portrait->setScaledContents(true);
-			});
-		m_personalInfoPage->showMaximized();
+		showPersonalPage<PersonallnfoPage>([this](PersonallnfoPage* page) {
+			connect(page, &PersonallnfoPage::sig_avatar_update, this,
+				[this](const QPixmap& pixmap) {
+					ui->Head_portrait->setPixmap(pixmap);
+					ui->Head_portrait->setScaledContents(true);
+				});
 		});
+	});
 	m_personalMenu->addSeparator();
 	m_personalMenu->addAction("实名认证", [this] {
 		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning, "实名认证功能暂未开放");
@@ -332,7 +336,9 @@ void HomePage::initPersonalMenu()
     m_personalMenu->addSeparator();
 	m_personalMenu->addAction("安全设置");
 	m_personalMenu->addSeparator();
-	m_personalMenu->addAction("帮助与反馈");
+	m_personalMenu->addAction("帮助与反馈", [this] {
+		showPersonalPage<HelpCenter>();
+		});
     m_personalMenu->addSeparator();
 	m_personalMenu->addAction("退出登录", [this] {emit sig_quit_login(); });
 	

@@ -90,7 +90,11 @@ void LoginPage::on_LoginBtn1_clicked()
     }
     
 	auto user = UserService::instance()->searchUser_name(account_number);
-    
+	if (user->user_state != 1) {
+		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "用户已被封禁，请联系管理员");
+		return;
+	}
+
     if (!user||account_number != user->userName||password != user->password) {
         NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::Incorrect_account_or_password);
         return;
@@ -100,7 +104,7 @@ void LoginPage::on_LoginBtn1_clicked()
          {
             NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::VerificationCode_error);
             return;
-        }
+		 }
     }
     else {
         
@@ -166,17 +170,20 @@ void LoginPage::on_RegBtn1_clicked()
 
 void LoginPage::on_affirm_clicked()
 {
+	 
      auto input_username=ui->User_ID->text().trimmed();
      new_used_password.first = ui->setNew_password1->text().trimmed();
      new_used_password.second = ui->setNew_password2->text().trimmed();
      auto input_verificationCode=ui->verification_2->text().trimmed();
-
      auto user = UserService::instance()->searchUser_name(input_username);
      if (!user) {
          NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::User_not_Exist);
          return;
      }
-     
+	 if (user->user_state != 1) {
+         NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error,"用户已被封禁，请联系管理员");
+		 return;
+	 }
      else if (input_username.isEmpty() || new_used_password.first.isEmpty() || input_verificationCode.isEmpty()) {
           NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::Account_isEmpty);
           return;

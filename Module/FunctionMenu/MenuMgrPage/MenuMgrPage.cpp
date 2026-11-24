@@ -4,6 +4,7 @@
 #include "Common/Widgets/IconButton/IconButton.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
+#include "ContextHolder.h"
 #include "Service/MenuService.h"
 #include "AddMenu/MenuAddDlg.h"
 #include "MenuMgrPage.h"
@@ -40,17 +41,23 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	connect(button, &ButtonDelegate::clicked, this, [this](const QModelIndex& index, int buttonIndex) {
 		if (!index.isValid())return;
 		auto menu = index.data(Qt::UserRole).value<std::shared_ptr<Menu>>();
-		//添加
+		// 菜单的增删改都属于写操作，统一走 ContextHolder 的超管闸门
 		if (buttonIndex == 0) {
+			if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增菜单"))) return;
 			add_item(menu);
 		}
 		else if (buttonIndex == 1) {
-			
+			if (!ContextHolder::requireSuperAdmin(QStringLiteral("修改菜单"))) return;
 		}
 		else if (buttonIndex == 2) {
+			if (!ContextHolder::requireSuperAdmin(QStringLiteral("删除菜单"))) return;
 			auto box = m_delMsgBox();
+			// 确认框是复用的，先断开上次连接，避免 Ok_clicked 槽累积
+			QObject::disconnect(box.data(), nullptr, this, nullptr);
 			Coating::instance()->popup(box);
 			connect(box, &MsgBox::Ok_clicked, this, [this, menu] {
+				// 内部回调静默拒绝，业务层 MenuService 还会再兜一道
+				if (!ContextHolder::isSuperAdmin()) return;
 				if (!MenuService::instance()->DeleteMenu(menu)) {
                     NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "该菜单下有子菜单，无法删除");
 					return;
@@ -176,6 +183,7 @@ void MenuMgrPage::on_Exploded_clicked(bool checked)
 
 void MenuMgrPage::on_Add_clicked()
 {
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增菜单"))) return;
 	m_addDlg = new MenuAddDlg;
 	m_addDlg->setMenus(MenuService::instance()->GetMenuTree());
     Coating::instance()->popup(m_addDlg);
@@ -192,6 +200,9 @@ void MenuMgrPage::on_Renovate_clicked()
 void MenuMgrPage::showEvent(QShowEvent* event)
 {
 	QWidget::showEvent(event);
+	// Coating 是全局单例，可能被其它页面 setViewPort 重新挂载；切回本页时改回来，
+	// 否则权限提示/删除确认框会显示到别的页面上（与 Replenishing 页同款处理）
+	Coating::instance()->setViewPort(this);
 	// 每次进入页面自动刷新，添加菜单后新分配的ID立即可见
 	on_searchBtn_clicked();
 }
@@ -208,6 +219,8 @@ QPointer<MsgBox> MenuMgrPage::m_delMsgBox()
 
 void MenuMgrPage::add_item(std::shared_ptr<Menu>& menu)
 {
+	// 私有方法也拦一道：两处入口都走这里，防止以后新增调用点漏掉
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增菜单"))) return;
 	m_addDlg = new MenuAddDlg;
 	m_addDlg->setMenus(menu);
 	Coating::instance()->popup(m_addDlg);
