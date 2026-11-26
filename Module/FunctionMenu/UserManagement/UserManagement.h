@@ -8,7 +8,7 @@
 #include <QHash>
 #include <memory>
 
-class UserUpdataDlg;
+class UserAddDlg;
 class MsgBox;
 class PagingDevice;
 struct User;
@@ -45,7 +45,8 @@ private:
     QPointer<MsgBox> m_msgBox{};
     QPointer<MsgBox> m_delMsgBox();
     QPointer<MsgBox> m_batchDeleteMsgBox{};
-    QPointer<UserUpdataDlg> m_updataDlg{};
+    // 新增 / 修改共用同一个弹窗实例，按 setUser(nullptr / 用户) 切态
+    QPointer<UserAddDlg> m_addDlg{};
 
     bool m_descending{false};
     bool m_batchSelectMode{false};

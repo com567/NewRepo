@@ -3,7 +3,7 @@
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
-#include "UpdataUser/UserUpdataDlg.h"
+#include "AddUser/UserAddDlg.h"
 #include "Common/Utils/Coating.h"
 #include "Service/UserService.h"
 #include "ContextHolder.h"
@@ -150,16 +150,16 @@ UserManagement::UserManagement(QWidget* parent)
 			on_Add_clicked();
 		}
 		else if (buttonIndex == 1) {
-			//修改用户：弹出编辑对话框，保存成功后刷新列表。
-			// 这里必须拦：编辑框能把角色改成超管，放过就等于给普通用户开提权口子
+			// 修改用户：与新增共用同一个弹窗，仅用 setUser 切到修改态。
+			// 这里必须拦：弹窗能把角色改成超管，放过就等于给普通用户开提权口子
 			if (!ContextHolder::requireSuperAdmin(QStringLiteral("修改用户"))) return;
-			if (m_updataDlg) {
-				m_updataDlg->deleteLater();
+			if (!m_addDlg) {
+				m_addDlg = new UserAddDlg;
+				connect(m_addDlg.data(), &UserAddDlg::sig_saved,
+					this, &UserManagement::on_Renovate_clicked);
 			}
-			m_updataDlg = new UserUpdataDlg;
-			m_updataDlg->setUser(user);
-			connect(m_updataDlg, &UserUpdataDlg::sig_updated, this, &UserManagement::on_Renovate_clicked);
-			Coating::instance()->popup(m_updataDlg);
+			m_addDlg->setUser(user);
+			Coating::instance()->popup(m_addDlg.data());
 		}
 		else if (buttonIndex == 2) {
 			// 普通用户不开放删除：入口直接拦住并弹窗提醒，连确认框都不弹
@@ -252,6 +252,10 @@ UserManagement::UserManagement(QWidget* parent)
 
 UserManagement::~UserManagement()
 {
+	// 弹窗 Hide 时会被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
+	if (m_addDlg) {
+		delete m_addDlg.data();
+	}
 	delete ui;
 }
 
@@ -366,7 +370,13 @@ void UserManagement::on_Add_clicked()
 {
 	// 操作列的「新增」和页面顶部的 Add 都走这里，闸门只放一处
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增用户"))) return;
-	// TODO: 新增用户对话框尚未实现，超管点了也不会写数据
+	if (!m_addDlg) {
+		m_addDlg = new UserAddDlg;
+		connect(m_addDlg.data(), &UserAddDlg::sig_saved,
+			this, &UserManagement::on_Renovate_clicked);
+	}
+	m_addDlg->setUser(nullptr);   // 顶部 Add / 操作列新增都回到新增态
+	Coating::instance()->popup(m_addDlg.data());
 }
 
 

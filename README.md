@@ -31,9 +31,9 @@
 | 数据库 | MySQL，`QMYSQL` 驱动；两张业务表 `Taoist_temple_user`、`Function_menu` |
 | 界面描述 | `.ui` XML（uic 生成 `ui_*.h`）+ `.qrc` 资源 + 一份全局 `style.css` |
 | 设计模式 | CRTP 单例（`Singleton<T>`）、分层 Service/Dao、Qt 信号槽、Model/View + 自定义委托 |
-| 会话与权限 | `ContextHolder` 全局单例，普通用户在管理模块只读，超管才可写 |
+| 会话与权限 | `ContextHolder` 全局单例，普通用户在管理模块只读、导航菜单也按角色过滤，超管才可写并可看全部菜单 |
 
-**主要功能**：登录 / 注册 / 找回密码、由数据库菜单表驱动的动态左侧导航与面包屑、用户管理（分页 / 组合查询 / 排序 / 批量停用 / 编辑）、菜单管理（树形查询 / 增删改）、充值模拟支付、个人中心（资料 / 头像裁剪）、帮助中心。
+**主要功能**：登录 / 注册 / 找回密码（含用户名敏感词校验）、由数据库菜单表驱动的动态左侧导航与面包屑、用户管理（分页 / 组合查询 / 排序 / 新增 / 批量停用 / 编辑）、角色管理（分页 / 新增 / 编辑 / 停用）、菜单管理（树形查询 / 增删改）、充值模拟支付、个人中心（资料 / 头像裁剪）、帮助中心。
 
 ---
 
@@ -99,8 +99,8 @@ flowchart TB
         LOGIN["LoginPage"]
         HOME["HomePage + Home"]
         PERSONAL["PersonallnfoPage · HelpCenter"]
-        FUNC["UserManagement · MenuMgrPage · Replenishing"]
-        DLG["UserUpdataDlg · MenuAddDlg<br/>MenuUpdataDlg · PayDlg"]
+        FUNC["UserManagement · MenuMgrPage · RoleManagement · Replenishing"]
+        DLG["UserAddDlg · MenuAddDlg · RoleAddDlg<br/>（新增/修改共用）· PayDlg"]
     end
 
     subgraph L2["③ 横切基础设施 Common/ + ContextHolder"]
@@ -191,6 +191,7 @@ HdyStudentManager/
 ├── Common/                     # ② 横切基础设施（被所有层复用）
 │   ├── Base/
 │   │   ├── Singleton.hpp       # CRTP 单例模板
+│   │   ├── SensitiveWords.hpp  # 内存敏感词库 + 检测/脱敏 API（header-only）
 │   │   └── Defer.hpp           # 作用域守卫（当前未使用）
 │   ├── Config/Config.h/.cpp    # QSettings 封装，读写 config.ini / 头像目录
 │   ├── Constants/UserConstant.hpp  # 菜单类型与 ID 段位常量
@@ -241,21 +242,16 @@ HdyStudentManager/
 │   └── FunctionMenu/
 │       ├── UserManagement/
 │       │   ├── UserManagement.*                # 用户列表（含文件内 CheckBoxDelegate）
-│       │   ├── UpdataUser/UserUpdataDlg.*      # 编辑用户
-│       │   └── AddUser/                        # 空目录，新增用户界面未实现
+│       │   └── AddUser/UserAddDlg.*            # 新增 / 修改共用（setUser 切态）
 │       ├── MenuMgrPage/
 │       │   ├── MenuMgrPage.*
-│       │   ├── AddMenu/MenuAddDlg.*
-│       │   └── UpdataMenu/MenuUpdataDlg.*      # 空壳（仅 setupUi）
+│       │   └── AddMenu/MenuAddDlg.*            # 新增 / 修改共用（setEditMenu 切态）
 │       ├── RoleManagement/
 │       │   ├── RoleManagement.*                # 角色列表（复用用户管理布局）
-│       │   └── EditRole/RoleEditDlg.*          # 新增 / 修改角色共用弹窗
+│       │   └── AddRole/RoleAddDlg.*            # 新增 / 修改共用（setRole 切态）
 │       └── Replenishing/
 │           ├── Replenishing.*                  # 充值金额选择
 │           └── PayDlg.*                        # 模拟支付三页
-│
-├── Module/Home/FunctionMenu/    # ⚠ 放错位置的整份 FunctionMenu 副本，未加入编译
-│                               #   不要改这里，也不要把它登记进 CMakeLists.txt
 │
 └── Resources/                  # 图标 svg / jpg / gif / png / webp
     └── qss/style.css           # 全局样式表
@@ -269,21 +265,20 @@ HdyStudentManager/
 
 | 类 | 基类 | 文件 | 职责 |
 | --- | --- | --- | --- |
-| `MainWindow` | `QWidget` | `MainWindow.*` | 顶层窗口；用 `stackedWidget` 在登录页与主页间切换，转发登录/退出信号 |
+| `MainWindow` | `QWidget` | `MainWindow.*` | 顶层窗口；`stackedWidget` 在登录页与主页间切换；**登录成功后才 `make_unique<HomePage>` 并加载路由**，退出后下次登录重建 |
 | `LoginPage` | `QWidget` | `Module/Login/LoginPage.*` | 登录/注册/找回密码三面板；校验账号密码与验证码，成功后写 `ContextHolder::setSelf` 并 `emit sig_login_finished` |
 | `HomePage` | `QWidget` | `Module/Home/HomePage.*` | 主框架：导航、面包屑、头像菜单、内容区 `QStackedWidget Content` 路由分发 |
 | `Home` | `QWidget` | `Module/Home/Home.*` | 内容区首页占位（搜索框 + 标题），无业务逻辑 |
 | `PersonallnfoPage` | `QWidget` | `Module/Home/Personallnfo/*` | 个人中心：查看/修改昵称、性别、生日、手机号、头像 |
 | `HelpCenter` | `QWidget` | `Module/Home/HelpCenter/*` | 帮助与反馈静态页，无业务槽 |
-| `UserManagement` | `QWidget` | `Module/FunctionMenu/UserManagement/UserManagement.*` | 用户分页列表、组合查询、排序、单条/批量删除、进入编辑弹窗 |
-| `UserUpdataDlg` | `QWidget` | `.../UpdataUser/UserUpdataDlg.*` | 管理员编辑用户整行资料（含角色 `remark`，提权关键点） |
+| `UserManagement` | `QWidget` | `Module/FunctionMenu/UserManagement/UserManagement.*` | 用户分页列表、组合查询、排序、新增、单条/批量删除、进入编辑弹窗 |
+| `UserAddDlg` | `QWidget` | `.../AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（账号/昵称/密码必填），`setUser(用户)` 修改（账号只读、密码禁用）；按态走 `insertUser` / `updateUser`，发 `sig_saved()` |
 | `MenuMgrPage` | `QWidget` | `.../MenuMgrPage/MenuMgrPage.*` | 菜单树查询、增删改入口、展开/收起 |
-| `MenuAddDlg` | `QWidget` | `.../AddMenu/MenuAddDlg.*` | 新增菜单表单，调 `MenuService::insertMenu` |
-| `MenuUpdataDlg` | `QWidget` | `.../UpdataMenu/MenuUpdataDlg.*` | **空壳**，仅 `setupUi`，全项目无业务调用 |
+| `MenuAddDlg` | `QWidget` | `.../AddMenu/MenuAddDlg.*` | 菜单新增 / 修改**共用**表单：`setMenus(树/父菜单)` 新增、`setEditMenu(菜单)` 修改（ID 与上级菜单锁定）；按态走 `insertMenu` / `updateMenu`，发 `sig_saved()` |
 | `Replenishing` | `QWidget` | `.../Replenishing/Replenishing.*` | 金额选择，弹 `PayDlg` |
 | `PayDlg` | `QWidget` | `.../Replenishing/PayDlg.*` | 支付方式 → 二维码 → 成功三页模拟支付；`hideEvent` 发 `finished()` |
 | `RoleManagement` | `QWidget` | `Module/FunctionMenu/RoleManagement/RoleManagement.*` | 角色列表：分页 / 组合查询 / 排序 / 批量停用 / 增删改入口；布局与委托复用 `UserManagement` |
-| `RoleEditDlg` | `QWidget` | `.../RoleManagement/EditRole/RoleEditDlg.*` | 新增 / 修改角色共用弹窗，保存走 `RoleService`，发 `sig_updated()` |
+| `RoleAddDlg` | `QWidget` | `.../RoleManagement/AddRole/RoleAddDlg.*` | 角色新增 / 修改**共用**表单：`setRole(nullptr / 角色)` 切态；内置超管角色的名称/标识/状态置只读；按态走 `insertRole` / `updateRole`，发 `sig_saved()` |
 | `CheckBoxDelegate` | `QStyledItemDelegate` | `UserManagement.cpp`、`RoleManagement.cpp` 各自**局部类** | 批量选择独立列（75px）的居中复选框，用 `kCheckRole / kIdRole` 自定义 role。cpp 内类无法跨 TU 复用，两个页面各有一份 |
 
 ### 5.2 全局会话
@@ -296,7 +291,7 @@ HdyStudentManager/
 
 | 类 / 函数 | 基类 | 文件 | 职责 |
 | --- | --- | --- | --- |
-| `UserService` | `Singleton<UserService>` | `Service/UserService.*` | 用户查询/分页/注册/改密/个人资料修改/注销/停用/编辑；校验与权限兜底 |
+| `UserService` | `Singleton<UserService>` | `Service/UserService.*` | 用户查询/分页/登录页注册/管理端新增/改密/个人资料修改/注销/停用/编辑；校验、敏感词约束与权限兜底 |
 | `MenuService` | `Singleton<MenuService>` | `Service/MenuService.*` | 菜单树组装、`Menu → RouterVo` 转换、增删改校验 |
 | `RoleService` | `Singleton<RoleService>` | `Service/RoleService.*` | 角色查询/新增/修改/停用；唯一性校验、内置超管角色保护、写操作超管兜底 |
 | `UserDao` | `Singleton<UserDao>` | `Dao/UserDao.*` | 用户表全部 SQL |
@@ -323,6 +318,7 @@ HdyStudentManager/
 | 类 | 基类 | 目录 | 职责 / 关键信号 |
 | --- | --- | --- | --- |
 | `Singleton<T>` | 模板 | `Base/` | `std::call_once` + `new T()`，返回裸指针、进程内不 delete |
+| `SensitiveWords` | —（静态 API） | `Base/SensitiveWords.hpp` | 内存敏感词库：内置词表 + 运行时 `add/remove/reset`；`firstMatch/contains/matches/mask`，检测前归一化去空白与分隔符 |
 | `Defer` | — | `Base/` | 析构执行 `std::function`（未使用） |
 | `Config` | — | `Config/` | `QSettings` 封装；`instance()` **每次返回新的 `unique_ptr<Config>`**，不是单例 |
 | `UserConstant` | struct | `Constants/` | `TYPE_DIR/TYPE_BUTTON/TYPE_MENU`、ID 段位常量 |
@@ -371,10 +367,10 @@ flowchart TB
 
     HP -->|"showPersonalPage&lt;T&gt;()<br/>unique_ptr 单槽位"| PI["PersonallnfoPage / HelpCenter<br/>（同时只存在一个）"]
 
-    UM -->|"QPointer 观察 + Coating::popup"| UUD["UserUpdataDlg"]
+    UM -->|"QPointer 观察 + Coating::popup<br/>setUser 切新增/修改态"| UUD["UserAddDlg"]
     UM -->|"子控件"| PAGER["PagingDevice"]
-    MM -->|"Coating::popup"| MAD["MenuAddDlg"]
-    RM -->|"Coating::popup"| RED["RoleEditDlg（复用单实例）"]
+    MM -->|"Coating::popup<br/>setEditMenu 切态"| MAD["MenuAddDlg"]
+    RM -->|"Coating::popup<br/>setRole 切态"| RED["RoleAddDlg（复用单实例）"]
     RM -->|"子控件"| RPAGER["PagingDevice"]
     R -->|"Coating::popup"| PAY["PayDlg"]
     PI -->|"Coating::popup"| AC["AvatarChoose → AvatarChooseBox"]
@@ -385,7 +381,7 @@ flowchart TB
 
 | 宿主 `.ui` | 提升为 | 头文件 |
 | --- | --- | --- |
-| `MainWindow.ui` | `LoginPage` / `HomePage` | `Module/Login/LoginPage.h`、`Module/Home/HomePage.h` |
+| `MainWindow.ui` | `LoginPage`（`HomePage` 不再提升，改由 MainWindow 登录后代码创建） | `Module/Login/LoginPage.h` |
 | `HomePage.ui` | `Navigation` / `BreadcrumbBar` / `ClickLabel` / `Home` | `Common/Widgets/...`、`Module/Home/Home.h` |
 | `LoginPage.ui`、`PersonallnfoPage.ui` | `ClickLabel` | `Common/Widgets/ClickLabel.h` |
 | `MenuMgrPage.ui` | `IconButton` | `Common/Widgets/IconButton/IconButton.h` |
@@ -401,18 +397,34 @@ flowchart TB
 ```
 main() → 加载 :/Resources/qss/style.css → MainWindow 构造
    → NotifyTipManager::setViewPort(this) → 默认显示 LoginPageContainer
+   → 此时不创建 HomePage，也没有加载任何路由（未登录态）
 LoginPage::on_LoginBtn1_clicked()
    → UserService::searchUser_name() → UserDao::searchUser_name() → SELECT ... WHERE user_name=?
    → 校验密码 + 验证码 → ContextHolder::setSelf(user) → emit sig_login_finished()
-MainWindow → setCurrentWidget(HomePageContainer) → HomePage::AvatarChanged()
-   → emit sig_login_success() → NotifyTipManager 弹「登录成功」
-HomePage 构造时：initNavigation() → MenuService::GetRouters() → 菜单表 → showHome()
+MainWindow::enterHomePage()
+   → unique_ptr 重建 HomePage（每次登录都新建，换账号不残留旧菜单）
+   → HomePage 构造时 initNavigation() → MenuService::GetRouters()
+     → 已登录，按当前用户 role + Function_menu.perms 过滤 → showHome()
+   → addWidget 进 HomePageContainer 的布局 → AvatarChanged()
+   → 把 NotifyTipManager 视口改回 MainWindow（HomePage 构造会抢走视口）
+   → setCurrentWidget(HomePageContainer) → 弹「登录成功」
+HomePage::sig_quit_login → MainWindow 切回 LoginPageContainer；下次登录再重建主页
 ```
 
-**② 菜单驱动路由**
+**② 菜单驱动路由（含按角色过滤）**
 
 ```
-Function_menu 表 → MenuDao::GetMenuTree()（is_active=1，平铺）
+已登录 → MenuDao::GetMenuListByUserId(nullptr, selfId)：
+    超管（remark=超级管理员 或 role_key=admin）→ 全部 is_active=1 菜单
+    普通用户 → 按 Function_menu.perms 直接判定，不再要求 role_menu 逐项命中：
+              perms != admin 的菜单全部可见（当前共 10 项 common 菜单）
+              perms = admin 的菜单及其整棵子树不可见
+              （角色管理 52 / 系统管理 53 / 日志管理 54
+                + 登录日志 251 / 操作日志 252，这三项子是跟随父节点一起被摘的）
+              通用兜底：若以后 admin 父节点下仍有 common 子节点，
+                        复制并提升 parent_id=0 为一级，避免整段丢失
+    role_user 仍用于识别绑定了 admin 角色的用户（按超管处理）
+未登录 → MenuDao::GetMenuTree()（保持原全量行为，供登录页/自测使用）
    → MenuService::setChild() 建 Menu 树 → BuildMenus() 转 RouterVo/MetaVo 树
    → Navigation::setRouterVo() 建 QStandardItemModel（RouterVo 存 Qt::UserRole）
 点击节点 → Navigation::routeChanged(chain) → HomePage::slot_route_changed()
@@ -436,11 +448,34 @@ Function_menu 表 → MenuDao::GetMenuTree()（is_active=1，平铺）
 RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDelegate
    → RoleService::search_roles_page/count → RoleDao（表 `role`，反引号）
    → 列表 11 列：选择/ID/角色名称/权限标识/显示排序/创建时间/创建者/更新者/状态/备注/操作
-新增/修改 → requireSuperAdmin → RoleEditDlg → RoleService::insertRole/updateRole
-   → 角色名与权限标识唯一性校验、内置超管角色只读保护 → RoleDao::insert_role/update_role
+新增 → requireSuperAdmin → RoleAddDlg::setRole(nullptr) → RoleService::insertRole → RoleDao::insert_role（回填自增 id）
+修改 → requireSuperAdmin → RoleAddDlg::setRole(角色) → RoleService::updateRole → RoleDao::update_role
+   → 角色名与权限标识唯一性校验、内置超管角色只读保护
+可读列表（QTreeView 菜单树）→ MenuService::GetAllMenus() 取全部启用菜单
+   → QStandardItemModel 按 parent_id 拼树，隐藏表头、默认展开全部
+   → 全部菜单都显示（含 admin 菜单），节点「勾选框 + 菜单名」，
+     menu_id 藏在 Qt::UserRole
+   → 勾选表示「该角色能否查看该菜单」：admin 角色全勾，
+     其它角色只勾 perms != admin 的菜单；不可查看的项灰色且不可勾选
+   → 权限标识变化时整棵树按新标识重算勾选
+   → 勾选收集递归遍历整棵树（collectCheckedIds）
+   → 保存时 RoleService::setRoleMenus → RoleDao::setMenuIdsOfRole 事务覆盖写 role_menu，
+     按 perms 再过滤一遍防越权
 删除/批量删除 → requireSuperAdmin → Ok_clicked 静默兜底
    → RoleService::deleteRoleById → UPDATE `role` SET user_state = 0（伪删除）
 ```
+
+**⑤ 管理端新增用户链路（与登录页 `register_user` 是两套）**
+
+```
+新增：on_Add_clicked → requireSuperAdmin → UserAddDlg::setUser(nullptr)（账号/昵称/密码必填）
+修改：操作列「修改」→ requireSuperAdmin → UserAddDlg::setUser(用户)（账号只读、密码禁用）
+ → UserService::insertUser / updateUser ← 超管兜底；账号/昵称/手机号唯一 + 格式校验
+ → UserDao::insert_user / update_user   ← 全字段写入；空手机号/生日写 NULL
+ → sig_saved() → UserManagement::on_Renovate_clicked → 重新查页刷新
+```
+
+> 登录页 `register_user` 是「昵称当参数、随机生成 12 位账号」的自助注册；管理端 `insertUser` 由超管自定义账号、昵称、密码、角色和状态，二者互不复用。账号唯一性在 `insertUser` 里直接查 Dao —— `UserService::searchUser_name` 带有「必须 12 位」的登录页约束，不能拿来做管理端校验。
 
 **③ 写操作与权限（以删除用户为例）**
 
@@ -453,7 +488,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
  → UPDATE Taoist_temple_user SET user_state = 0 WHERE id = ?   ← 伪删除，整行保留
 ```
 
-`MenuMgrPage` 的增 / 改 / 删、`UserManagement` 的新增 / 修改 / 删除 / 批量删除走同一套「**UI 闸门 + 业务层静默拒绝**」双保险；`UserUpdataDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
+`MenuMgrPage` 的增 / 改 / 删、`UserManagement` 的新增 / 修改 / 删除 / 批量删除、`RoleManagement` 的增删改走同一套「**UI 闸门 + 业务层静默拒绝**」双保险；`UserAddDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
 
 > 例外：`register_user` / `modify_password` 在登录页（未登录）调用，`modify_xxx` / `unsubscribe_self` 只允许改当前登录用户本人，`PersonallnfoPage` 改自己资料属账号自身流程 —— 这些都**不加**超管闸门。
 
@@ -461,8 +496,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 
 | 发送方 · 信号 | 接收方 / 位置 |
 | --- | --- |
-| `LoginPage::sig_login_finished` | `MainWindow` → 切到主页、刷新头像 |
-| `MainWindow::sig_login_success` | `MainWindow` → `NotifyTipManager` 弹通知 |
+| `LoginPage::sig_login_finished` | `MainWindow::enterHomePage()` → 创建主页，构造时按当前账号加载路由、刷新头像 |
 | `HomePage::sig_quit_login` | `MainWindow` → 切回登录页 |
 | `Navigation::routeChanged(routers)` | `HomePage::slot_route_changed`（**页面切换唯一入口**） |
 | `BreadcrumbBar::activated(int)` | `HomePage::onCrumbActivated` |
@@ -470,8 +504,9 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 | `ButtonDelegate::clicked(index, idx)` | `UserManagement`、`MenuMgrPage`（0/1/2 = 新增/修改/删除） |
 | `PagingDevice::pageChanged(int)` | `UserManagement::loadPage` |
 | `MsgBox::Ok_clicked()` | 单条/批量删除确认回调；`ContextHolder::requireSuperAdmin` 的权限提示框**刻意不接** |
-| `UserUpdataDlg::sig_updated()` | `UserManagement::on_Renovate_clicked` |
-| `RoleEditDlg::sig_updated()` | `RoleManagement::on_Renovate_clicked`（只在首次创建弹窗时连一次） |
+| `UserAddDlg::sig_saved()` | `UserManagement::on_Renovate_clicked`（新增/修改共用，首次创建弹窗时连一次） |
+| `RoleAddDlg::sig_saved()` | `RoleManagement::on_Renovate_clicked`（同上） |
+| `MenuAddDlg::sig_saved()` | `MenuMgrPage::on_Renovate_clicked`（新增/新增子菜单/修改三条入口共用） |
 | `PayDlg::finished()` | `Replenishing::clearSelection` |
 | `AvatarChoose::sig_avatar_affirm(QPixmap&)` | `PersonallnfoPage` → `UserService::modify_avatar` |
 | `AvatarChooseBox::pixmapChanged(QPixmap)` | `AvatarChoose` 预览 |
@@ -486,9 +521,10 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 
 | 对象 | 谁拥有 | 代码里的容器 | 规则 |
 | --- | --- | --- | --- |
+| `HomePage`（登录后才有） | `std::unique_ptr` 独占，同时 `addWidget` 进 `ui->HomePageContainer` 布局由 Qt 托管显示 | `MainWindow::m_homePage` | 每次登录 `reset()` 再 `make_unique`，保证路由按新账号加载；`MainWindow` 析构时先 `reset()` 再 `delete ui`；销毁后把 `NotifyTipManager` 视口重设回 `MainWindow`，避免悬空裸指针 |
 | `QStackedWidget` 里的路由页（`Replenishing` / `UserManagement` / `MenuMgrPage` / 占位页） | Qt 父对象树（`addWidget` 接管） | `QMap<QString, QPointer<QWidget>> m_pages` | `QPointer` 只是**弱引用观察**，绝不能用 `unique_ptr`/`shared_ptr`，否则双重释放 |
 | 头像菜单弹出的独立窗口（`PersonallnfoPage` / `HelpCenter`） | 标准 C++ 智能指针 | `std::unique_ptr<QWidget> m_personalPage` | 单槽位模板 `showPersonalPage<T>()`：同类复用、异类 `reset()` 销毁旧窗口；**不能设 `WA_DeleteOnClose`**（Qt delete 与 `unique_ptr` 各删一次 → 堆破坏），`close()` 只隐藏 |
-| 复用弹窗（`MsgBox`、`UserUpdataDlg`、`PayDlg`、`AvatarChoose`） | `Coating::popup()` 挂成 Coating 子对象 | `QPointer` 观察 | 每次 `popup` 前先 `disconnect(box, nullptr, this, nullptr)`，防止 `Ok_clicked` 槽累积 |
+| 复用弹窗（`MsgBox`、`UserAddDlg`、`MenuAddDlg`、`RoleAddDlg`、`PayDlg`、`AvatarChoose`） | `Coating::popup()` 挂成 Coating 子对象 | `QPointer` 观察 | Hide 时被摘 parent，所属页面析构里手动 `delete m_xxxDlg.data()`；复用 `MsgBox` 时每次 `popup` 前先 `disconnect(box, nullptr, this, nullptr)` |
 | `Coating` / `NotifyTipManager` / 各 Service / Dao / `ContextHolder` | `Singleton<T>` 静态裸指针，进程退出才回收 | — | `Coating::setViewPort()` 用 `QObject::destroyed` 信号在父对象删 children **之前** `setParent(nullptr)` 摘钩，避免单例变野指针；`QEvent::Destroy` 不经过 `eventFilter`，不能用它 |
 | `QMenu* m_personalMenu`、`m_model(this)`、`m_pager(ui->pager)` | Qt 父子对象树 | 裸指针（非拥有） | 有 parent 就不上智能指针 |
 
@@ -506,10 +542,11 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 - **include 顺序**：自定义头文件 `"xxx.h"`（含 `ui_xxx.h`）写在库头文件 `<QWidget>` 之前，全项目统一。
 - **实体前置声明**：`User` / `Menu` / `RouterVo` / `MetaVo` 都是 `struct`，前置声明必须写 `struct`。
 - **UI 结构**：每个 `.ui` 根 widget 下必须先垫一层 plain `QWidget`（如 `bg` / `Function_zone`）承载白底圆角样式，内容控件放进它的布局，不允许直接拼在顶层布局上（顶层是自定义 QWidget 子类，样式表背景默认不生效）。
-- **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。
+- **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `admin` / `common` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部 `common` 菜单，**不再依赖 `role_menu` 逐项命中**（库里只配少数授权时会漏菜单）；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）非 admin 角色一律不可见。超管直接拿全量。`role_user` 只用于识别绑定 admin 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单（admin 角色全勾，其它角色只勾 common 菜单，不可查看的项灰色且不可勾选）；保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 已按该口径补全：common 角色 10 项、admin 角色 15 项。
 - **删除用户 = 伪删除**：`UserDao::delete_user_by_id()` 是 `UPDATE ... SET user_state = 0`，整行保留；注销 `unsubscribe_user(id, password, con)` 用一条
   `UPDATE ... SET user_state = 0 WHERE id = ? AND password = ? AND user_state <> 0`
   靠 `numRowsAffected() > 0` 原子完成验密 + 停用；`UserService::unsubscribe_self()` 的 id 强制取 `selfId()`，UI 只传密码。**密码按项目现状明文存库，不要擅自引入哈希**。
+- **用户名敏感词**：`Common/Base/SensitiveWords.hpp` 是内存词库（header-only，函数内静态容器，全 TU 共享一份），检测时先去掉空白/常见分隔符并转小写，挡住「毛 泽-东」这类拆分绕过。内置表 43 词，分三组：中国近现代领导人/历史人物、新中国当代领导人（习近平、李克强、温家宝等）、其他知名国家领导人（特朗普/川普、高市早苗、马克龙、普京等）。四个写入口都校验：登录页 `register_user`（传入的是昵称）、管理端 `insertUser`（账号和昵称都查）、`updateUser`（改昵称）、`modify_nickName`（个人资料改昵称）；登录页另在 `LoginPage` 提示命中的具体词。词库可运行时 `add/remove/reset`，进程退出即恢复内置表。
 - **角色表名**：`role` 是 MySQL 8 关键字，所有 SQL 写成 `` `role` ``（带反引号）。`SqlBuilder::validIdentifier()` 只允许 `[A-Za-z0-9_]`，会拒绝带反引号的表名，所以 `RoleDao` 手写成参数化 SQL：表/列名写死在代码里，值一律走 `?` 占位符。表名集中在 `Dao/RoleDao.h` 的 `kRoleTableName`，换库表名只改这一处。
 - **内置角色保护**：`role.sql` 里的 `超级管理员 / admin` 角色不允许删除、停用，也不允许改名称与权限标识，否则用户表 `remark` 里的「超级管理员」会失去对应角色、整套权限判定悬空。保护在 `RoleService` 业务层，UI 只是把控件置灰。
 - **测试 DAO**：显式传 `QSQLITE :memory:` 连接，默认实参 `getConnection()` 不会被求值，不会连远程 MySQL。SQLite 也认反引号，角色 DAO 的 SQL 可以直接在内存库里跑通。
@@ -521,15 +558,15 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 
 **功能未接线 / 空壳**
 
-- `UserManagement::on_Add_clicked()`（新增用户）仍为空实现，`Module/FunctionMenu/UserManagement/AddUser/` 是空目录。
-- `MenuUpdataDlg` 已加入 `CMakeLists.txt` 但只有 `setupUi`，菜单「修改」入口仅做权限校验，无后续实现。
+- 原四套独立编辑弹窗（`UserUpdataDlg` / `MenuUpdataDlg` / `RoleEditDlg` / `RoleUpdateDlg`）已于 2026-11-25 删除，三个管理模块的新增与修改各共用一个 `*AddDlg`（靠 `setXxx()` 切态）。
+- 菜单修改态的上级菜单下拉被禁用，沿用原 `parent_id`；如需改父菜单，只能删除后重建。
 - `UserService::unsubscribe_self()` 底层已就绪，**尚无 UI 调用点**。
 - `Home` 的搜索框、`HelpCenter` 的按钮均无业务逻辑；`HomePage::setCurrentPage()` 无调用者。
 - 充值 / 支付是本地模拟流程，没有接真实支付。
 
-**编译进工程但未使用**：`NavTreeDelegate`（未 `setItemDelegate`，且引用了 qrc 中不存在的 `:/Resource/icons/arrow-*.svg`）、`HoverButton`、`Defer`、`Navigation::navigationChanged`、`MenuService::is_Perm`、`FloatingLayout`（`.h/.cpp` **未加入 CMakeLists.txt**）。`Module/FunctionMenu/UserManagement/AddUser/` 是空目录。
+**编译进工程但未使用**：`NavTreeDelegate`（未 `setItemDelegate`，且引用了 qrc 中不存在的 `:/Resource/icons/arrow-*.svg`）、`HoverButton`、`Defer`、`Navigation::navigationChanged`、`MenuService::is_Perm`、`FloatingLayout`（`.h/.cpp` **未加入 CMakeLists.txt**）。
 
-**目录与 Git 状态**：`Module/Home/FunctionMenu/` 是放错位置的一整份 `FunctionMenu` 副本（含 RoleManagement 空壳），**未加入编译、不要改、也不要登记进 CMakeLists.txt**；它恰好保留了 2026-11-10 权限改动后的原版代码，曾用于恢复被误还原的文件。`Module/Home/HelpCenter/`、`Domain/Entity/Role.hpp`、`Module/FunctionMenu/RoleManagement/`、`Dao/RoleDao.*`、`Service/RoleService.*` 目前仍是 Git 未跟踪（untracked）状态，提交前记得 `git add`。
+**目录与 Git 状态**：`Module/Home/FunctionMenu/` 那份放错位置的整份副本**已从工作区删除**（Git 里显示 27 个 `D`）；它此前保留了 2026-11-10 权限改动后的原版代码，曾用于逐字恢复被误还原的三个 cpp，删前已确认正本恢复完成。新增的 `Module/FunctionMenu/RoleManagement/AddRole/`、`Module/FunctionMenu/UserManagement/AddUser/` 是未跟踪目录，提交前记得 `git add`。
 
 **角色管理待确认项**：`D:/Desktop/role.sql` 只有两条 `INSERT`（`普通用户/common/1`、`超级管理员/admin/2`），没有 `CREATE TABLE`；建表语句按 `Role.hpp` 的列注释推定后写在 `Dao/RoleDao.h` 的注释里，列名已和 INSERT 核对一致。还需确认 `Function_menu` 表里「角色管理」菜单的 `path` 与 `is_active=1`，否则导航里看不到入口（`HomePage::pageForRoute` 已对含 `role` 的路径做兜底）。
 

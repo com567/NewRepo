@@ -34,10 +34,12 @@ protected:
 private:
 	Ui::MenuMgrPageClass *ui;
 	QStandardItemModel* m_model{};
-	MenuAddDlg* m_addDlg{};
+	// 新增 / 修改共用同一个弹窗实例（Coating 摘 parent 后手动释放）
+	QPointer<MenuAddDlg> m_addDlg{};
 	QPointer<MsgBox> m_msgBox{};
 	QPointer<MsgBox> m_delMsgBox();
 	void add_item(std::shared_ptr<Menu>&menu);
+	void openEditDlg(const std::shared_ptr<Menu>& menu);
 
 	int Default_line_Height{25};
 };

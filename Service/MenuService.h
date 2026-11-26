@@ -6,6 +6,12 @@ class MenuService :public Singleton<MenuService>
 	friend class Singleton<MenuService>;
 public:
 	QList<std::shared_ptr<Menu>> GetMenuList();
+	QList<std::shared_ptr<Menu>> GetMenuListByUserId(const std::shared_ptr<Menu>& menu, const QString& userId);
+	//按 role_key 取可分配给该角色的菜单（admin 全部，其它仅 common）
+	QList<std::shared_ptr<Menu>> GetAssignableMenuList(const QString& roleKey);
+	//全部启用菜单（平铺，含 admin 菜单），供角色弹窗展示完整菜单树
+	QList<std::shared_ptr<Menu>> GetAllMenus();
+
 	QList<std::shared_ptr<Menu>> GetMenuTree();
 	QList<std::shared_ptr<Menu>> GetMenuTree(const std::shared_ptr<Menu>& menu);
 
@@ -18,6 +24,8 @@ public:
 	bool DeleteMenu(const std::shared_ptr<Menu>& menu);
 
 	QList<std::shared_ptr<RouterVo>> GetRouters();
+	//按指定用户（数字 id 或账号）生成可访问的路由；未登录时用 GetRouters()
+	QList<std::shared_ptr<RouterVo>> GetRoutersByUserId(const QString& userId);
 private:
 	//根据menus生成前端路由
 	QList<std::shared_ptr<RouterVo>> BuildMenus(const QList<std::shared_ptr<Menu>>& menus);

@@ -21,6 +21,8 @@ std::shared_ptr<User> ContextHolder::getSelf() const
 	return m_user;
 }
 
+
+
 QString ContextHolder::superAdminRole()
 {
 	return QStringLiteral("超级管理员");
@@ -29,6 +31,21 @@ QString ContextHolder::superAdminRole()
 bool ContextHolder::isSuperAdminRole(const QString& remark)
 {
 	return remark == superAdminRole();
+}
+
+QString ContextHolder::superAdminRoleKey()
+{
+	return QStringLiteral("admin");
+}
+
+bool ContextHolder::isSuperAdminRoleKey(const QString& roleKey)
+{
+	return roleKey == superAdminRoleKey();
+}
+
+QString ContextHolder::normalRoleKey()
+{
+	return QStringLiteral("common");
 }
 
 bool ContextHolder::isLoggedIn()

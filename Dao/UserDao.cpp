@@ -1,4 +1,5 @@
 #include "UserDao.h"
+#include "ContextHolder.h"
 #include "DatabaseMap.h"
 #include "Common/Utils/CaptchaMaker.h"
 #include "SqlBuilder.hpp"
@@ -156,6 +157,41 @@ std::shared_ptr<User> UserDao::searchPhone(const QString& phone, const QSqlDatab
     return orm::mysql::user::from(sb.query());
 }
 
+bool UserDao::insert_user(const std::shared_ptr<User>& user, const QSqlDatabase& con)
+{
+    if (!user)
+        return false;
+
+    //实体 gender 是 qint8(0空/1男/2女)，库里存字符串，和 update_user 保持同一口径
+    QString genderStr;
+    if (user->gender == 1) genderStr = QStringLiteral("男");
+    else if (user->gender == 2) genderStr = QStringLiteral("女");
+
+    //手机号 / 生日 / 备注是唯一索引或 DATE 列，空值写 SQL NULL 而不是空串
+    QVariant phone = user->phoneNumber.isEmpty() ? QVariant() : QVariant(user->phoneNumber);
+    QVariant birth = user->dateBirth.isEmpty() ? QVariant() : QVariant(user->dateBirth);
+    QVariant remark = user->remark.isEmpty() ? QVariant() : QVariant(user->remark);
+
+    SqlInsertBuilder ins("Taoist_temple_user");
+    ins.set("user_name", user->userName)
+        .set("nick_name", user->nickName)
+        .set("password", user->password)
+        .set("gender", genderStr)
+        .set("date_birth", birth)
+        .set("phone_number", phone)
+        .set("creation_time", user->creationTime)
+        .set("creator", user->creator)
+        .set("online_time", QDateTime::currentDateTime().toString("yyyy-MM-dd HH时"))
+        .set("remark", remark)
+        .set("user_state", user->user_state)
+        .set("is_unsubscribe", 1);
+    if (!ins.exec(con)) {
+        qDebug() << "UserDao::insert_user error";
+        return false;
+    }
+    return true;
+}
+
 bool UserDao::update_user(const std::shared_ptr<User>& user, const QSqlDatabase& con)
 {
     if (!user)
@@ -185,6 +221,18 @@ bool UserDao::update_user(const std::shared_ptr<User>& user, const QSqlDatabase&
         return false;
     }
     return true;
+}
+
+bool UserDao::is_admin(qint32 id, const QSqlDatabase& con)
+{
+	SqlSelectBuilder sb("Taoist_temple_user");
+	sb.whereEq("id", id);
+	if (!sb.exec(con) || !sb.query().next()) {
+		qDebug() << "UserDao::is_admin error";
+		return false;
+	}
+	auto user = orm::mysql::user::from(sb.query());
+	return ContextHolder::isSuperAdminRole(user->remark);
 }
 
 bool UserDao::register_user(const QString& account, const QString& password, const QSqlDatabase& con)

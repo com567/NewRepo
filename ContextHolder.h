@@ -22,16 +22,18 @@ public:
 	// 别处不要再自己解 getSelf() 做身份判断，避免多套口径
 	static QString superAdminRole();                    // "超级管理员" 字面量的唯一来源
 	static bool isSuperAdminRole(const QString& remark); // 判断一个角色值是否为超管
+	static QString superAdminRoleKey();                 // "admin" 字面量的唯一来源（role.role_key）
+	static bool isSuperAdminRoleKey(const QString& roleKey); // 判断角色标识是否为超管
+	static QString normalRoleKey();                     // "common" 字面量的唯一来源（未绑定角色的兜底）
 	static bool isLoggedIn();                           // 是否已登录
 	static bool isSuperAdmin();                         // 当前登录用户是否为超管
 	static bool isSelf(qint32 userId);                  // 给定 id 是否为当前登录用户本人
 	static qint32 selfId();                             // 当前用户 id，未登录返回 -1
 
 	// 只读策略：普通用户在用户管理 / 菜单管理页只能看，不能做任何写操作，
-	// 超级管理员才放行。权限闸门：是超管返回 true；否则弹窗提醒并返回 false。
-	// 两个管理页的所有写入口统一调它，业务层再用 isSuperAdmin() 兜底防绕过
 	static bool requireSuperAdmin(const QString& action);
 
 private:
 	std::shared_ptr<User> m_user{};
+	bool is_super_admin{false};
 };

@@ -3,6 +3,7 @@
 #include "Common/Base/Singleton.hpp"
 #include "Dao/RoleDao.h"
 
+#include <QSet>
 #include <memory>
 
 /*
@@ -37,6 +38,10 @@ public:
 	bool updateRole(const std::shared_ptr<Role>& role);
 	// 删除：伪删除（user_state = 0），内置超级管理员角色禁止删除
 	bool deleteRoleById(qint32 id);
+
+	// 角色的可读菜单（role_menu）：读取不设闸门，写入仅超管且按 role_key 过滤 perms
+	QSet<quint32> menuIdsOfRole(qint32 roleId);
+	bool setRoleMenus(qint32 roleId, const QSet<quint32>& menuIds);
 
 private:
 	int maxCount();

@@ -1,0 +1,155 @@
+#include "Common/Notify/NotifyTipManager.h"
+#include "ContextHolder.h"
+#include "Domain/Entity/User.hpp"
+#include "Service/UserService.h"
+#include "UserAddDlg.h"
+
+#include <QDate>
+#include <QRegularExpressionValidator>
+#include <stdexcept>
+
+UserAddDlg::UserAddDlg(QWidget* parent)
+	: QWidget(parent)
+	, ui(new Ui::UserAddDlgClass())
+{
+	ui->setupUi(this);
+
+	// 顶层是自定义 QWidget 子类，样式表背景默认不生效；
+	// 白底写在 .ui 里的 plain QWidget「bg」上，这里只开属性开关。
+	setAttribute(Qt::WA_StyledBackground);
+	ui->birthEdit->setMinimumDate(QDate(1900, 1, 1));
+	ui->birthEdit->setSpecialValueText(QStringLiteral("未设置"));
+	ui->birthEdit->setCalendarPopup(true);
+	ui->phoneEdit->setValidator(
+		new QRegularExpressionValidator(
+			QRegularExpression(QStringLiteral("^1[3-9]\\d{9}$")), ui->phoneEdit));
+
+	setUser(nullptr);
+}
+
+UserAddDlg::~UserAddDlg()
+{
+	delete ui;
+}
+
+QString UserAddDlg::titleHtml(const QString& text)
+{
+	return QStringLiteral("<html><head/><body><p><span style=\" font-size:18pt;\">%1</span></p></body></html>").arg(text);
+}
+
+static QString fieldHtml(const QString& label, bool required)
+{
+	return QStringLiteral("<html><head/><body><p>%1%2</p></body></html>").arg(
+		label,
+		required ? QStringLiteral("<span style=\" color:rgb(255,0,0);\">*</span>") : QString());
+}
+
+void UserAddDlg::setUser(const std::shared_ptr<User>& user)
+{
+	m_user = user;   // 空指针 = 新增态，非空 = 修改态
+	const bool create = isCreate();
+	ui->titleLab->setText(titleHtml(create ? QStringLiteral("添加用户") : QStringLiteral("修改用户")));
+
+	// 账号是登录标识，修改态不让动；密码修改是账号自身流程，不在这个管理弹窗里。
+	// 这两个字段在修改态都不是必填，把红 * 一起去掉，别误导用户。
+	ui->label_account->setText(fieldHtml(QStringLiteral("账号"), create));
+	ui->label_password->setText(fieldHtml(QStringLiteral("密码"), create));
+	ui->accountEdit->setEnabled(create);
+	ui->accountEdit->clear();
+	ui->passwordEdit->setEnabled(create);
+	ui->passwordEdit->clear();
+	ui->passwordEdit->setPlaceholderText(
+		create ? QString() : QStringLiteral("修改密码请使用个人中心"));
+
+	ui->nickEdit->clear();
+	ui->genderBox->setCurrentIndex(0);
+	ui->roleBox->setCurrentIndex(0);
+	ui->stateNormal->setChecked(true);
+	ui->stateDisabled->setChecked(false);
+	ui->phoneEdit->clear();
+	ui->birthEdit->setDate(ui->birthEdit->minimumDate());
+
+	// 角色是提权关键点：非超管连下拉框都不给动
+	ui->roleBox->setEnabled(ContextHolder::isSuperAdmin());
+
+	if (create) {
+		return;
+	}
+
+	ui->accountEdit->setText(m_user->userName);
+	ui->nickEdit->setText(m_user->nickName);
+	ui->genderBox->setCurrentIndex(qBound(0, static_cast<int>(m_user->gender), 2));
+	ui->roleBox->setCurrentIndex(ContextHolder::isSuperAdminRole(m_user->remark) ? 1 : 0);
+	ui->stateNormal->setChecked(m_user->user_state == 1);
+	ui->stateDisabled->setChecked(m_user->user_state != 1);
+	ui->phoneEdit->setText(m_user->phoneNumber);
+
+	const QDate birth = QDate::fromString(m_user->dateBirth, QStringLiteral("yyyy-MM-dd"));
+	if (birth.isValid()) {
+		ui->birthEdit->setDate(birth);
+	}
+}
+
+void UserAddDlg::on_define_clicked()
+{
+	const bool create = isCreate();
+	// UI 闸门：普通用户点了只弹提醒，不写数据
+	if (!ContextHolder::requireSuperAdmin(create
+		? QStringLiteral("新增用户") : QStringLiteral("修改用户"))) {
+		return;
+	}
+	// 纵深防御：普通用户若绕过 UI 复用本弹窗，静默拒绝，不叠第二层提示
+	if (!ContextHolder::isSuperAdmin()) {
+		return;
+	}
+
+	// 修改态在副本上改，校验失败不会把内存里的原用户改花
+	auto user = create ? std::make_shared<User>() : std::make_shared<User>(*m_user);
+	if (create) {
+		user->userName = ui->accountEdit->text().trimmed();   // 账号只在新增时可填
+		user->password = ui->passwordEdit->text();
+	}
+	user->nickName = ui->nickEdit->text().trimmed();
+	user->gender = static_cast<qint8>(ui->genderBox->currentIndex());  // 0保密/1男/2女，与实体对齐
+	user->dateBirth = ui->birthEdit->date() == ui->birthEdit->minimumDate()
+		? QString()
+		: ui->birthEdit->date().toString(QStringLiteral("yyyy-MM-dd"));
+	user->phoneNumber = ui->phoneEdit->text().trimmed();
+	// 「超级管理员」字面量只在 ContextHolder 里，这里别自己写
+	user->remark = ui->roleBox->currentIndex() == 1 ? ContextHolder::superAdminRole() : QString();
+	user->user_state = ui->stateNormal->isChecked() ? 1 : 0;
+
+	if (user->nickName.isEmpty()
+		|| (create && (user->userName.isEmpty() || user->password.isEmpty()))) {
+		NotifyTipManager::instance()->addNotifyTip(
+			NotifyTipBox::IconType::Error, QStringLiteral("带 * 为必填项"));
+		return;
+	}
+
+	try {
+		auto* service = UserService::instance();
+		const bool ok = create ? service->insertUser(user) : service->updateUser(user);
+		if (!ok) {
+			NotifyTipManager::instance()->addNotifyTip(
+				NotifyTipBox::IconType::Error,
+				QStringLiteral("保存失败，请检查权限或数据库连接"));
+			return;
+		}
+	}
+	catch (const std::exception& e) {
+		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, e.what());
+		return;
+	}
+
+	NotifyTipManager::instance()->addNotifyTip(
+		NotifyTipBox::IconType::Success,
+		create ? QStringLiteral("新增用户成功") : QStringLiteral("修改用户成功"));
+	emit sig_saved();
+	// 不设 WA_DeleteOnClose：close() 只隐藏，对象由 UserManagement 复用
+	close();
+}
+
+void UserAddDlg::on_remove_clicked()
+{
+	close();
+}

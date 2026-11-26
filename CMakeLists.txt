@@ -41,26 +41,22 @@ set(PROJECT_SOURCES
     Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.h
     Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.cpp
     Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.ui
-    Module/FunctionMenu/MenuMgrPage/UpdataMenu/MenuUpdataDlg.h
-    Module/FunctionMenu/MenuMgrPage/UpdataMenu/MenuUpdataDlg.cpp
-    Module/FunctionMenu/MenuMgrPage/UpdataMenu/MenuUpdataDlg.ui
 
     Module/FunctionMenu/UserManagement/UserManagement.h
     Module/FunctionMenu/UserManagement/UserManagement.cpp
     Module/FunctionMenu/UserManagement/UserManagement.ui
-	Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.h
-    Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.cpp
-    Module/FunctionMenu/UserManagement/UpdataUser/UserUpdataDlg.ui
-	
+	Module/FunctionMenu/UserManagement/AddUser/UserAddDlg.h
+	Module/FunctionMenu/UserManagement/AddUser/UserAddDlg.cpp
+	Module/FunctionMenu/UserManagement/AddUser/UserAddDlg.ui
 
-    Module/FunctionMenu/RoleManagement/EditRole/RoleEditDlg.h
-    Module/FunctionMenu/RoleManagement/EditRole/RoleEditDlg.cpp
-    Module/FunctionMenu/RoleManagement/EditRole/RoleEditDlg.ui
 	Module/FunctionMenu/RoleManagement/RoleManagement.h
 	Module/FunctionMenu/RoleManagement/RoleManagement.cpp
 	Module/FunctionMenu/RoleManagement/RoleManagement.ui
-	
-	
+	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.h
+	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.cpp
+	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.ui
+
+
 
     Module/FunctionMenu/Replenishing/Replenishing.h
     Module/FunctionMenu/Replenishing/Replenishing.cpp

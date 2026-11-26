@@ -1,6 +1,10 @@
 #include "MenuDao.h"
+#include "ContextHolder.h"
 #include "Dao/DatabaseMap.h"
 #include "SqlBuilder.hpp"
+#include <QHash>
+#include <QSet>
+#include <QSqlQuery>
 #include <limits>
 #include <stdexcept>
 
@@ -18,6 +22,152 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuList(const QSqlDatabase& con)
 	}
 
 	return menuList;
+}
+
+namespace {
+
+	// Function_menu.perms == admin 的菜单只有 role_key=admin 的角色能看。
+	// 目前对应：角色管理(52)、系统管理(53)、日志管理(54)。
+	bool isAdminMenu(const QString& perms)
+	{
+		return perms.trimmed().compare(ContextHolder::superAdminRoleKey(), Qt::CaseInsensitive) == 0;
+	}
+
+	QHash<quint32, std::shared_ptr<Menu>> menuIndex(const QList<std::shared_ptr<Menu>>& menus)
+	{
+		QHash<quint32, std::shared_ptr<Menu>> index;
+		for (const auto& m : menus) {
+			if (m) {
+				index.insert(m->function_id, m);
+			}
+		}
+		return index;
+	}
+
+}   // namespace
+
+/*
+ * userId 支持两种写法：数字 id（ContextHolder::selfId）或 12 位账号（user_name）。
+ * menu 传 nullptr 表示取该用户可见的完整平铺列表；非 nullptr 时只取它的直接子菜单。
+ *
+ * 权限口径：
+ * - 超级管理员（remark=超级管理员 或 role_key=admin）：看全部启用菜单；
+ * - 其他用户：按 Function_menu.perms 判定，perms != admin 的菜单全部可见；
+ *   perms = admin 的菜单整棵子树不可见（角色管理 52、系统管理 53、日志管理 54
+ *   及其子节点登录日志 251 / 操作日志 252）。
+ *   这里不再要求 role_menu 逐项命中：库里只给普通角色配了少数菜单时会漏掉
+ *   大量 common 菜单（充值/帮助/设置/社区等），可见性应由权限标识直接决定。
+ *   role_menu 里即便误配了 admin 菜单，也一律被 perms 拦住。
+ * 通用兜底：万一以后出现「挂在 admin 父节点下的 common 子节点」，会复制一份并
+ * 提升为一级菜单，否则父节点被摘后 setChild 找不到根会整段丢失。
+ */
+QList<std::shared_ptr<Menu>> MenuDao::GetMenuListByUserId(const std::shared_ptr<Menu>& menu, const QString& userId, const QSqlDatabase& con)
+{
+	const QString idText = userId.trimmed();
+	if (idText.isEmpty()) {
+		return {};
+	}
+
+	bool isNumber = false;
+	const qlonglong numericId = idText.toLongLong(&isNumber);
+	if (isNumber && numericId <= 0) {
+		return {};
+	}
+
+	QSqlQuery userQuery(con);
+	if (isNumber) {
+		userQuery.prepare(QStringLiteral("SELECT id, remark FROM Taoist_temple_user WHERE id = ?"));
+	} else {
+		userQuery.prepare(QStringLiteral("SELECT id, remark FROM Taoist_temple_user WHERE user_name = ?"));
+	}
+	userQuery.addBindValue(isNumber ? QVariant(numericId) : QVariant(idText));
+	if (!userQuery.exec() || !userQuery.next()) {
+		qDebug() << "MenuDao::GetMenuListByUserId user lookup error:" << userQuery.lastError().text();
+		return {};
+	}
+	const qlonglong realUserId = userQuery.value(QStringLiteral("id")).toLongLong();
+	bool isSuperAdmin = ContextHolder::isSuperAdminRole(userQuery.value(QStringLiteral("remark")).toString());
+
+	QList<std::shared_ptr<Menu>> all = GetMenuTree(con);   // 已过滤 is_active=1 并排好序
+	if (all.isEmpty()) {
+		return all;
+	}
+
+	if (!isSuperAdmin) {
+		// 用户达到了 admin 角色也算超管；这一步只用来认角色，不再查 role_menu 白名单
+		QSqlQuery roleQuery(con);
+		roleQuery.prepare(QStringLiteral(
+			"SELECT r.role_key FROM role_user ru "
+			"JOIN role r ON r.role_id = ru.role_id "
+			"WHERE ru.user_id = ? AND r.user_state <> 0"));
+		roleQuery.addBindValue(realUserId);
+		if (!roleQuery.exec()) {
+			qDebug() << "MenuDao::GetMenuListByUserId role query error:" << roleQuery.lastError().text();
+		} else {
+			while (roleQuery.next()) {
+				if (ContextHolder::isSuperAdminRoleKey(roleQuery.value(QStringLiteral("role_key")).toString())) {
+					isSuperAdmin = true;
+					break;
+				}
+			}
+		}
+	}
+
+	if (!isSuperAdmin) {
+		// 可见性由 perms 决定：所有非 admin 菜单都可读，role_menu 里配没配都不影响。
+		const auto index = menuIndex(all);
+		QList<std::shared_ptr<Menu>> visible;
+		for (const auto& m : all) {
+			// 摘掉 admin 菜单本身；其下若还有 common 子节点由下面的提升逻辑兜底
+			if (!m || isAdminMenu(m->perms)) {
+				continue;
+			}
+			const auto parentIt = index.constFind(m->parent_id);
+			const bool parentVisible = m->parent_id == 0
+				|| (parentIt != index.constEnd() && parentIt.value()
+					&& !isAdminMenu(parentIt.value()->perms));
+			if (!parentVisible) {
+				// 父节点是 admin 菜单或不在结果集里：不提升的话 setChild(menus, 0)
+				// 找不到根，common 子节点会整段丢失。当前 251/252 已改成 admin，
+				// 走不到这里；保留是为了以后再出现这种数据时仍能显示。
+				auto detached = std::make_shared<Menu>(*m);
+				detached->parent_id = 0;
+				detached->children.clear();
+				visible.append(detached);
+			} else {
+				visible.append(m);
+			}
+		}
+		all = visible;
+	}
+
+	if (!menu) {
+		return all;
+	}
+
+	QList<std::shared_ptr<Menu>> children;
+	for (const auto& m : all) {
+		if (m && m->parent_id == menu->function_id) {
+			children.append(m);
+		}
+	}
+	return children;
+}
+
+QList<std::shared_ptr<Menu>> MenuDao::GetAssignableMenuList(const QString& roleKey, const QSqlDatabase& con)
+{
+	auto all = GetMenuTree(con);
+	// admin 角色可分配全部菜单；其它角色只能分配 perms=common 的菜单
+	if (ContextHolder::isSuperAdminRoleKey(roleKey.trimmed())) {
+		return all;
+	}
+	QList<std::shared_ptr<Menu>> assignable;
+	for (const auto& m : all) {
+		if (m && !isAdminMenu(m->perms)) {
+			assignable.append(m);
+		}
+	}
+	return assignable;
 }
 
 QList<std::shared_ptr<Menu>> MenuDao::GetMenuTree(const QSqlDatabase& con)
@@ -41,8 +191,8 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuTree(const QSqlDatabase& con)
 
 QList<std::shared_ptr<Menu>> MenuDao::GetMenuTree(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
 {
-	if(!menu)
-        return GetMenuTree(con);
+	if (!menu)
+		return GetMenuTree(con);
 
 	//按传入的条件组合查询，值全部走占位符，防注入
 	SqlSelectBuilder sb("Function_menu");
@@ -174,7 +324,7 @@ bool MenuDao::insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 bool MenuDao::DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
 {
 	if (!menu) {
-        return false;
+		return false;
 	}
 	SqlDeleteBuilder del("Function_menu");
 	del.whereEq("function_id", menu->function_id);

@@ -73,9 +73,6 @@
        <property name="bottomMargin">
         <number>0</number>
        </property>
-       <item>
-        <widget class="HomePage" name="Homepage" native="true"/>
-       </item>
       </layout>
      </widget>
     </widget>
@@ -88,12 +85,6 @@
    <class>LoginPage</class>
    <extends>QWidget</extends>
    <header>Module/Login/LoginPage.h</header>
-   <container>1</container>
-  </customwidget>
-  <customwidget>
-   <class>HomePage</class>
-   <extends>QWidget</extends>
-   <header>Module/Home/HomePage.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

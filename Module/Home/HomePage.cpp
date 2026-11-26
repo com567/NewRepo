@@ -1,3 +1,4 @@
+#include "HomePage.h"
 #include "Module/FunctionMenu/UserManagement/UserManagement.h"
 #include "Module/FunctionMenu/Replenishing/Replenishing.h"
 #include "Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h"

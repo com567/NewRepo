@@ -5,6 +5,7 @@
 #include "SqlConnection.hpp"
 
 #include <QSqlDatabase>
+#include <QSet>
 #include <memory>
 
 /*
@@ -72,4 +73,9 @@ public:
 
 	// 伪删除：不 DELETE 整行，只把 user_state 置 0（列表里会显示成「禁用」）
 	bool delete_role_by_id(qint32 id, const QSqlDatabase& con = getConnection());
+
+	// 角色可查看的菜单 id 集合（role_menu 关联表，菜单可见性还要再受 Function_menu.perms 约束）
+	QSet<quint32> menuIdsOfRole(qint32 roleId, const QSqlDatabase& con = getConnection());
+	// 覆盖式写入：事务内先删该角色的全部授权，再逐条插入。调用方负责按 perms 过滤 menuIds。
+	bool setMenuIdsOfRole(qint32 roleId, const QSet<quint32>& menuIds, const QSqlDatabase& con = getConnection());
 };

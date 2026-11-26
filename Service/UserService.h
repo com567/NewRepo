@@ -45,6 +45,9 @@ public:
 	bool unsubscribe_self(const QString& password);
 	bool delete_user_by_id(qint32 id);
 
+	//管理员新增用户（超管专属）：全字段写入，账号/昵称/手机号占用及格式校验失败抛 std::runtime_error
+	bool insertUser(const std::shared_ptr<User>& user);
+
 	//管理员编辑用户：整行更新，昵称/手机号占用和格式校验失败会抛 std::runtime_error
 	bool updateUser(const std::shared_ptr<User>& user);
 

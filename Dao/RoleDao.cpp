@@ -187,7 +187,70 @@ bool RoleDao::insert_role(const std::shared_ptr<Role>& role, const QSqlDatabase&
 	binds.append(nullIfEmpty(role->remark));
 
 	QSqlQuery query(con);
-	return execQuery(query, sql, binds, "RoleDao::insert_role");
+	if (!execQuery(query, sql, binds, "RoleDao::insert_role")) {
+		return false;
+	}
+	// 界面保存角色后要立刻写 role_menu，必须拿到自增 id
+	const QVariant newId = query.lastInsertId();
+	if (newId.isValid()) {
+		role->role_id = newId.toInt();
+	}
+	return true;
+}
+
+QSet<quint32> RoleDao::menuIdsOfRole(qint32 roleId, const QSqlDatabase& con)
+{
+	QSet<quint32> ids;
+	if (roleId <= 0) {
+		return ids;
+	}
+	QSqlQuery query(con);
+	if (!execQuery(query, QStringLiteral("SELECT menu_id FROM role_menu WHERE role_id = ?"),
+		QVariantList{ roleId }, "RoleDao::menuIdsOfRole")) {
+		return ids;
+	}
+	while (query.next()) {
+		ids.insert(query.value(0).toUInt());
+	}
+	return ids;
+}
+
+bool RoleDao::setMenuIdsOfRole(qint32 roleId, const QSet<quint32>& menuIds, const QSqlDatabase& con)
+{
+	if (roleId <= 0) {
+		return false;
+	}
+
+	// QSqlDatabase::transaction() 不是 const，拷一份共享同一个 driver 来开事务
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "RoleDao::setMenuIdsOfRole transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	QSqlQuery del(db);
+	if (!execQuery(del, QStringLiteral("DELETE FROM role_menu WHERE role_id = ?"),
+		QVariantList{ roleId }, "RoleDao::setMenuIdsOfRole delete")) {
+		db.rollback();
+		return false;
+	}
+
+	QSqlQuery ins(db);
+	if (!ins.prepare(QStringLiteral("INSERT INTO role_menu (role_id, menu_id) VALUES (?, ?)"))) {
+		qDebug() << "RoleDao::setMenuIdsOfRole prepare failed:" << ins.lastError().text();
+		db.rollback();
+		return false;
+	}
+	for (quint32 menuId : menuIds) {
+		ins.addBindValue(roleId);
+		ins.addBindValue(static_cast<int>(menuId));
+		if (!ins.exec()) {
+			qDebug() << "RoleDao::setMenuIdsOfRole insert failed:" << ins.lastError().text();
+			db.rollback();
+			return false;
+		}
+	}
+	return db.commit();
 }
 
 bool RoleDao::update_role(const std::shared_ptr<Role>& role, const QSqlDatabase& con)

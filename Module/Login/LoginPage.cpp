@@ -1,3 +1,5 @@
+#include "Common/Base/SensitiveWords.hpp"
+#include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Widgets/ClickLabel.h"
 #include "Common/Utils/StringUtils.h"
@@ -157,6 +159,12 @@ void LoginPage::on_RegBtn1_clicked()
      }
 
      else {
+         if (auto hit = SensitiveWords::firstMatch(input_nick_name); !hit.isEmpty()) {
+             NotifyTipManager::instance()->addNotifyTip(
+                 NotifyTipBox::IconType::Error,
+                 QStringLiteral("用户名包含敏感词：%1").arg(hit));
+             return;
+         }
          if (UserService::instance()->register_user(input_nick_name, new_used_password.first)) {
              NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::Registered_successfully);
              return;

@@ -1,5 +1,5 @@
 #include "RoleManagement.h"
-#include "EditRole/RoleEditDlg.h"
+#include "AddRole/RoleAddDlg.h"
 #include "ContextHolder.h"
 #include "Domain/Entity/Role.hpp"
 #include "Service/RoleService.h"
@@ -239,8 +239,8 @@ RoleManagement::~RoleManagement()
 {
 	// 这些弹窗 Hide 时会被 Coating 摘掉 parent，Qt 对象树不再管它们；
 	// 用 QPointer 只是观察，析构时手动释放，避免每次弹窗都泄漏一个对象
-	if (m_editDlg) {
-		delete m_editDlg.data();
+	if (m_addDlg) {
+		delete m_addDlg.data();
 	}
 	if (m_msgBox) {
 		delete m_msgBox.data();
@@ -383,18 +383,19 @@ void RoleManagement::on_Add_clicked()
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增角色"))) {
 		return;
 	}
-	openEditDlg({});
+	openEditDlg(nullptr);
 }
 
 void RoleManagement::openEditDlg(const std::shared_ptr<Role>& role)
 {
-	if (!m_editDlg) {
-		m_editDlg = new RoleEditDlg;
-		connect(m_editDlg.data(), &RoleEditDlg::sig_updated,
+	// role 为空 = 新增，非空 = 修改；同一个弹窗实例复用，只是切态
+	if (!m_addDlg) {
+		m_addDlg = new RoleAddDlg;
+		connect(m_addDlg.data(), &RoleAddDlg::sig_saved,
 			this, &RoleManagement::on_Renovate_clicked);
 	}
-	m_editDlg->setRole(role);
-	Coating::instance()->popup(m_editDlg.data());
+	m_addDlg->setRole(role);
+	Coating::instance()->popup(m_addDlg.data());
 }
 
 void RoleManagement::showEvent(QShowEvent* event)

@@ -6,8 +6,22 @@
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuList()
 {
-
 	return MenuDao::instance()->GetMenuList();
+}
+
+QList<std::shared_ptr<Menu>> MenuService::GetMenuListByUserId(const std::shared_ptr<Menu>& menu, const QString& userId)
+{
+	return MenuDao::instance()->GetMenuListByUserId(menu, userId);
+}
+
+QList<std::shared_ptr<Menu>> MenuService::GetAssignableMenuList(const QString& roleKey)
+{
+	return MenuDao::instance()->GetAssignableMenuList(roleKey);
+}
+
+QList<std::shared_ptr<Menu>> MenuService::GetAllMenus()
+{
+	return MenuDao::instance()->GetMenuTree();
 }
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuTree()
@@ -157,10 +171,20 @@ bool MenuService::updateMenu(const std::shared_ptr<Menu>& menu)
 	return MenuDao::instance()->updateMenu(menu);
 }
 
+QList<std::shared_ptr<RouterVo>> MenuService::GetRoutersByUserId(const QString& userId)
+{
+	auto menus = MenuDao::instance()->GetMenuListByUserId(nullptr, userId);
+	return BuildMenus(setChild(menus, 0));
+}
+
 QList<std::shared_ptr<RouterVo>> MenuService::GetRouters()
 {
+	// 已登录就按当前用户角色过滤菜单，没登录（如登录页/自测）保持原来的全量行为
+	if (ContextHolder::isLoggedIn()) {
+		return GetRoutersByUserId(QString::number(ContextHolder::selfId()));
+	}
 	auto menus = MenuDao::instance()->GetMenuTree();
-	return BuildMenus(setChild(menus,0));
+	return BuildMenus(setChild(menus, 0));
 }
 
 QList<std::shared_ptr<RouterVo>> MenuService::BuildMenus(const QList<std::shared_ptr<Menu>>& menus)

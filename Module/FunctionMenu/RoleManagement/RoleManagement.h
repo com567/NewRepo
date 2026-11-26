@@ -8,7 +8,7 @@
 #include <QHash>
 #include <memory>
 
-class RoleEditDlg;
+class RoleAddDlg;
 class MsgBox;
 class PagingDevice;
 struct Role;
@@ -17,15 +17,7 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class RoleManagementClass; };
 QT_END_NAMESPACE
 
-/*
- * 角色管理主界面。布局、表格委托、分页缓存、批量选择列都复用 UserManagement 的做法：
- *  - 选择框独占第 0 列（75px），由 cpp 内的 CheckBoxDelegate 居中绘制；
- *  - 状态列 MappingDelegate 映射成胶囊，操作列 ButtonDelegate 画三个按钮；
- *  - 翻页数据按条件缓存在内存里，条件/排序一变就整体失效。
- *
- * 只读策略：普通用户只能看，新增 / 修改 / 删除 / 批量删除全部走
- * ContextHolder::requireSuperAdmin()，RoleService 里再兜一道 isSuperAdmin()。
- */
+
 class RoleManagement : public QWidget
 {
 	Q_OBJECT
@@ -53,7 +45,8 @@ private:
 	PagingDevice* m_pager{};
 	QPointer<MsgBox> m_msgBox{};
 	QPointer<MsgBox> m_batchDeleteMsgBox{};
-	QPointer<RoleEditDlg> m_editDlg{};
+	// 新增 / 修改共用同一个弹窗实例，按 setRole(nullptr / 角色) 切态
+	QPointer<RoleAddDlg> m_addDlg{};
 
 	bool m_descending{ false };
 	bool m_batchSelectMode{ false };

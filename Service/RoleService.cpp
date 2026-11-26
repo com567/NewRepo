@@ -1,5 +1,6 @@
 #include "RoleService.h"
 #include "ContextHolder.h"
+#include "Dao/MenuDao.h"
 #include "Domain/Entity/User.hpp"
 
 #include <QRegularExpression>
@@ -13,7 +14,7 @@ namespace {
 	bool isBuiltinAdmin(const std::shared_ptr<Role>& role)
 	{
 		return role && (role->role_name == ContextHolder::superAdminRole()
-			|| role->role_key == QStringLiteral("admin"));
+			|| ContextHolder::isSuperAdminRoleKey(role->role_key));
 	}
 
 	void validateFields(const std::shared_ptr<Role>& role)
@@ -99,7 +100,12 @@ bool RoleService::insertRole(const std::shared_ptr<Role>& role)
 	toInsert->creator = currentActor();
 	toInsert->update_by.clear();
 	toInsert->is_unsubscribe = 1;
-	return m_dao->insert_role(toInsert);
+	if (!m_dao->insert_role(toInsert)) {
+		return false;
+	}
+	// 自增 id 回填给界面，保存后紧接着要写 role_menu
+	role->role_id = toInsert->role_id;
+	return true;
 }
 
 bool RoleService::updateRole(const std::shared_ptr<Role>& role)
@@ -135,6 +141,38 @@ bool RoleService::updateRole(const std::shared_ptr<Role>& role)
 	toUpdate->is_unsubscribe = old->is_unsubscribe;
 	toUpdate->update_by = currentActor();
 	return m_dao->update_role(toUpdate);
+}
+
+QSet<quint32> RoleService::menuIdsOfRole(qint32 roleId)
+{
+	return m_dao->menuIdsOfRole(roleId);
+}
+
+bool RoleService::setRoleMenus(qint32 roleId, const QSet<quint32>& menuIds)
+{
+	// 业务层兜底：UI 闸门只是提示，绕过界面调 Service 也改不了授权
+	if (!ContextHolder::isSuperAdmin() || roleId <= 0) {
+		return false;
+	}
+	const auto role = m_dao->search_by_id(roleId);
+	if (!role) {
+		return false;
+	}
+
+	// 只有 admin 角色能拿 perms=admin 的菜单；界面勾选之外再拦一道防越权
+	QSet<quint32> assignable;
+	for (const auto& menu : MenuDao::instance()->GetAssignableMenuList(role->role_key)) {
+		if (menu) {
+			assignable.insert(menu->function_id);
+		}
+	}
+	QSet<quint32> filtered;
+	for (quint32 id : menuIds) {
+		if (assignable.contains(id)) {
+			filtered.insert(id);
+		}
+	}
+	return m_dao->setMenuIdsOfRole(roleId, filtered);
 }
 
 bool RoleService::deleteRoleById(qint32 id)

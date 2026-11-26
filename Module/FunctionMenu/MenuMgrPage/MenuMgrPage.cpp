@@ -48,6 +48,7 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		}
 		else if (buttonIndex == 1) {
 			if (!ContextHolder::requireSuperAdmin(QStringLiteral("修改菜单"))) return;
+			openEditDlg(menu);
 		}
 		else if (buttonIndex == 2) {
 			if (!ContextHolder::requireSuperAdmin(QStringLiteral("删除菜单"))) return;
@@ -108,6 +109,10 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 
 MenuMgrPage::~MenuMgrPage()
 {
+	// 弹窗 Hide 时被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
+	if (m_addDlg) {
+		delete m_addDlg.data();
+	}
 	delete ui;
 }
 
@@ -184,10 +189,13 @@ void MenuMgrPage::on_Exploded_clicked(bool checked)
 void MenuMgrPage::on_Add_clicked()
 {
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增菜单"))) return;
-	m_addDlg = new MenuAddDlg;
+	if (!m_addDlg) {
+		m_addDlg = new MenuAddDlg;
+		connect(m_addDlg.data(), &MenuAddDlg::sig_saved,
+			this, &MenuMgrPage::on_Renovate_clicked);
+	}
 	m_addDlg->setMenus(MenuService::instance()->GetMenuTree());
-    Coating::instance()->popup(m_addDlg);
-	on_Renovate_clicked();
+	Coating::instance()->popup(m_addDlg.data());
 }
 
 
@@ -221,10 +229,25 @@ void MenuMgrPage::add_item(std::shared_ptr<Menu>& menu)
 {
 	// 私有方法也拦一道：两处入口都走这里，防止以后新增调用点漏掉
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增菜单"))) return;
-	m_addDlg = new MenuAddDlg;
+	if (!m_addDlg) {
+		m_addDlg = new MenuAddDlg;
+		connect(m_addDlg.data(), &MenuAddDlg::sig_saved,
+			this, &MenuMgrPage::on_Renovate_clicked);
+	}
 	m_addDlg->setMenus(menu);
-	Coating::instance()->popup(m_addDlg);
-	on_Renovate_clicked();
+	Coating::instance()->popup(m_addDlg.data());
+}
+
+void MenuMgrPage::openEditDlg(const std::shared_ptr<Menu>& menu)
+{
+	// 与新增共用同一个弹窗，setEditMenu 会把字段填成原值并锁住 ID / 上级菜单
+	if (!m_addDlg) {
+		m_addDlg = new MenuAddDlg;
+		connect(m_addDlg.data(), &MenuAddDlg::sig_saved,
+			this, &MenuMgrPage::on_Renovate_clicked);
+	}
+	m_addDlg->setEditMenu(menu);
+	Coating::instance()->popup(m_addDlg.data());
 }
 
 

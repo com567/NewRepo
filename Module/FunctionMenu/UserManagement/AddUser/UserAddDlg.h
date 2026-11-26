@@ -1,0 +1,47 @@
+#pragma once
+
+#include "ui_UserAddDlg.h"
+
+#include <QWidget>
+#include <memory>
+
+struct User;
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class UserAddDlgClass; };
+QT_END_NAMESPACE
+
+/*
+ * 用户新增 / 修改共用一个弹窗，格式对齐 MenuAddDlg：
+ *   .ui 里一层 plain QWidget「bg」承载白底样式，字段按行排布，按钮 define / remove。
+ *   setUser(nullptr)  → 新增态：账号、昵称、密码必填
+ *   setUser(已有用户) → 修改态：账号只读、密码框禁用（改密码走个人中心流程）
+ * 保存按态走 UserService::insertUser / updateUser；id / creation_time / creator /
+ * online_time / is_unsubscribe 这些系统字段由 Service / Dao 统一填，界面不碰。
+ */
+class UserAddDlg : public QWidget
+{
+	Q_OBJECT
+
+public:
+	explicit UserAddDlg(QWidget* parent = nullptr);
+	~UserAddDlg();
+
+	// 传入已有用户 → 修改态；传 nullptr → 新增态。两种态共用同一个实例。
+	void setUser(const std::shared_ptr<User>& user);
+	bool isCreate() const { return !m_user; }
+
+signals:
+	// 保存成功后发出，UserManagement 收到后刷新列表（新增/修改共用）
+	void sig_saved();
+
+public slots:
+	void on_define_clicked();
+	void on_remove_clicked();
+
+private:
+	static QString titleHtml(const QString& text);
+
+	Ui::UserAddDlgClass* ui;
+	std::shared_ptr<User> m_user{};
+};

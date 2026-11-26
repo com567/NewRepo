@@ -1,6 +1,8 @@
 #include "UserService.h"
-#include "ContextHolder.h"
+#include "Common/Base/SensitiveWords.hpp"
 #include "Common/Config/Config.h"
+#include "ContextHolder.h"
+#include <QDateTime>
 #include <QFile>
 #include <QRegularExpression>
 #include <stdexcept>
@@ -20,10 +22,64 @@ int UserService::maxCount()
 	return ContextHolder::isSuperAdmin() ? 5000 : 500;
 }
 
+bool UserService::insertUser(const std::shared_ptr<User>& user)
+{
+	// 管理端新增是超管专属。UI 闸门只管体验，业务层必须再兜一道防绕过，
+	// 与 updateUser / RoleService::insertRole / MenuService::insertMenu 同一策略。
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
+	if (!user) {
+		throw std::runtime_error("user is null");
+	}
+
+	user->userName = user->userName.trimmed();
+	user->nickName = user->nickName.trimmed();
+	user->phoneNumber = user->phoneNumber.trimmed();
+	if (user->userName.isEmpty() || user->nickName.isEmpty()) {
+		throw std::runtime_error("账号和昵称不能为空");
+	}
+	// 账号和昵称都是对外展示的用户名，都不允许带敏感词
+	if (auto hit = SensitiveWords::firstMatch(user->userName); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("账号包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (auto hit = SensitiveWords::firstMatch(user->nickName); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("昵称包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (user->password.size() < 8) {
+		throw std::runtime_error("密码不能少于 8 位");
+	}
+
+	// 账号唯一性直接查 Dao：UserService::searchUser_name 有「随机账号必须 12 位」的
+	// 登录页约束，管理端允许超管自定义账号，不能走那层校验。
+	if (userService->searchUser_name(user->userName)) {
+		throw std::runtime_error("账号已被占用");
+	}
+	if (userService->searchNick_name(user->nickName)) {
+		throw std::runtime_error("昵称已被占用");
+	}
+	if (!user->phoneNumber.isEmpty()) {
+		static const QRegularExpression phoneRe(QStringLiteral("^1[3-9]\\d{9}$"));
+		if (!phoneRe.match(user->phoneNumber).hasMatch()) {
+			throw std::runtime_error("手机号格式不正确");
+		}
+		if (userService->searchPhone(user->phoneNumber)) {
+			throw std::runtime_error("手机号已被其他用户绑定");
+		}
+	}
+
+	// 系统字段在这里填，别让界面伪造创建时间/创建者
+	user->creationTime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd"));
+	const auto self = ContextHolder::instance()->getSelf();
+	user->creator = self ? (self->nickName.isEmpty() ? self->userName : self->nickName)
+		: QString();
+	return userService->insert_user(user);
+}
+
 bool UserService::updateUser(const std::shared_ptr<User>& user)
 {
 	// 管理页的用户编辑是超级管理员专属。UI 闸门只负责体验，业务层必须再兜一道：
-	// UserUpdataDlg 会把角色下拉直接写回 remark，这里不拦的话，
+	// UserAddDlg（新增/修改共用）会把角色下拉直接写回 remark，这里不拦的话，
 	// 普通用户绕过界面直接调用就能把自己提成超管，前面所有闸门随之失效。
 	if (!ContextHolder::isSuperAdmin()) {
 		return false;
@@ -33,6 +89,10 @@ bool UserService::updateUser(const std::shared_ptr<User>& user)
 	}
 	if (user->nickName.isEmpty()) {
 		throw std::runtime_error("昵称不能为空");
+	}
+	// 编辑昵称也得过一遍敏感词，否则新增时拦住、编辑时又能改回去
+	if (auto hit = SensitiveWords::firstMatch(user->nickName); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("昵称包含敏感词：%1").arg(hit).toStdString());
 	}
 	//昵称不能被其他用户占用
 	if (auto same = userService->searchNick_name(user->nickName); same && same->id != user->id) {
@@ -101,6 +161,8 @@ std::shared_ptr<User> UserService::searchNick_name(const QString& nick_name )
 bool UserService::register_user(const QString& account, const QString& password )
 {
 	if (account.size() == 0 || account.size() > 36)return false;
+	// 登录页传进来的 account 就是昵称（账号由 CaptchaMaker 随机生成），昵称走同一套约束
+	if (SensitiveWords::contains(account))return false;
 	return userService->register_user(account, password);
 }
 
@@ -113,6 +175,8 @@ bool UserService::modify_password(const QString& account, const QString& new_pas
 bool UserService::modify_nickName(const QString& nick_name )
 {
 	if (nick_name.size() == 0 || nick_name.size() > 36)return false;
+	// 个人资料改昵称是账号自身流程，同样受敏感词约束
+	if (SensitiveWords::contains(nick_name))return false;
 	if (!ContextHolder::isLoggedIn())return false;
 	return userService->modify_nickName(ContextHolder::selfId(),nick_name);
 }

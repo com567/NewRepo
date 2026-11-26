@@ -44,10 +44,13 @@ public:
     std::shared_ptr<User> searchNick_name(const QString&phone, const QSqlDatabase& con = getConnection());
 	std::shared_ptr<User> searchPhone(const QString& phone, const QSqlDatabase& con = getConnection());
 
+	//管理员新增用户：全字段写入，id 由库自增；账号/昵称/密码等校验由 Service 层负责
+	bool insert_user(const std::shared_ptr<User>& user, const QSqlDatabase& con = getConnection());
+
 	//管理员编辑用户：一次更新可修改字段（昵称/性别/生日/手机号/身份/状态），按 id 定位
 	bool update_user(const std::shared_ptr<User>& user, const QSqlDatabase& con = getConnection());
 
-	
+	bool is_admin(qint32 id, const QSqlDatabase& con = getConnection());
 
 	bool register_user(const QString& account,const QString& password,const QSqlDatabase& con = getConnection());
 	bool modify_password(const QString& account, const QString& new_password, const QSqlDatabase& con = getConnection());
@@ -61,8 +64,6 @@ public:
 
 	/*
 	 * 注销用户（用户自己的功能）：必须输入本人密码验证身份，通过后同样伪删除（user_state 置 0）。
-	 * 密码校验与状态更新在一条 SQL 里原子完成，靠受影响行数区分「密码错/不存在/已注销」和成功。
-	 * 注意：这里只认 id + 密码，「只能注销自己」由 UserService 用 ContextHolder 收口，别直接调它。
 	 */
 	bool unsubscribe_user(qint32 id, const QString& password, const QSqlDatabase& con = getConnection());
 

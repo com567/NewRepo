@@ -1,0 +1,54 @@
+#pragma once
+
+#include "ui_RoleAddDlg.h"
+
+#include <QSet>
+#include <QWidget>
+#include <memory>
+
+struct Role;
+class QStandardItemModel;
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class RoleAddDlgClass; };
+QT_END_NAMESPACE
+
+/*
+ * 角色新增 / 修改共用一个弹窗，格式对齐 MenuAddDlg：
+ *   setRole(nullptr)  → 新增态：角色名称、权限标识必填
+ *   setRole(已有角色) → 修改态：读取原值，内置超管角色的名称/标识/状态置只读
+ * 保存按态走 RoleService::insertRole / updateRole；role_id / creation_time /
+ * creator / is_unsubscribe 这些系统字段由 Service 统一填，界面不碰。
+ */
+class RoleAddDlg : public QWidget
+{
+	Q_OBJECT
+
+public:
+	explicit RoleAddDlg(QWidget* parent = nullptr);
+	~RoleAddDlg();
+
+	void setRole(const std::shared_ptr<Role>& role);
+	bool isCreate() const { return m_isCreate; }
+
+signals:
+	// 保存成功后发出，RoleManagement 收到后刷新列表（新增/修改共用）
+	void sig_saved();
+
+public slots:
+	void on_define_clicked();
+	void on_remove_clicked();
+
+private:
+	static QString titleHtml(const QString& text);
+	// 可读列表：TreeView 菜单树，列出全部菜单；勾选表示当前角色可查看该菜单
+	void rebuildMenuList();
+	QSet<quint32> checkedMenuIds() const;
+	void onKeyChanged(const QString& text);
+
+	Ui::RoleAddDlgClass* ui;
+	QStandardItemModel* m_menuModel{};
+	std::shared_ptr<Role> m_role{};
+	bool m_isCreate{ true };
+	bool m_builtin{ false };   // 内置的「超级管理员」角色，禁止改名/改标识/停用
+};
