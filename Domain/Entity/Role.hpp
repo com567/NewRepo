@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QtGlobal>
+#include <QList>
 #include <QString>
 
 /*
@@ -24,4 +25,8 @@ struct Role {
 	quint8 user_state{ 1 };            // 0-禁用/停用，1-正常
 	quint8 is_unsubscribe{ 1 };       // 0-已注销，1-未注销
 	QString remark;                    // VARCHAR(128)，备注
+
+	// 非数据库字段：新增角色时随对象传入勾选的菜单 ID，
+	// RoleMenuDao::insertRoleWithMenus() 在同一个事务里写 role + role_menu
+	QList<qint32> menu_ids;
 };

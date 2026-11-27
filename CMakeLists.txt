@@ -107,6 +107,7 @@ set(PROJECT_SOURCES
     Common/Widgets/MsgBox/MsgBox.ui
     Common/Widgets/ComboBox.h
     Common/Widgets/ComboBox.cpp
+    Common/Widgets/PermissionCombo.hpp
     Common/Widgets/HoverButton.h
     Common/Widgets/HoverButton.cpp
     Common/Widgets/IconButton/IconButton.h
@@ -122,6 +123,7 @@ set(PROJECT_SOURCES
     Common/Utils/CaptchaMaker.cpp
     Common/Utils/Coating.h
     Common/Utils/Coating.cpp
+    Common/Utils/AsyncDbTask.hpp
     Common/Utils/Utils.h
     Common/Utils/Utils.cpp
 
@@ -136,6 +138,9 @@ set(PROJECT_SOURCES
     Dao/DatabaseMap.cpp
     Dao/RoleDao.h
     Dao/RoleDao.cpp
+    Dao/RoleMenuDao.h
+    Dao/RoleMenuDao.cpp
+    Domain/Entity/RoleMenu.hpp
     Dao/SqlBuilder.hpp
 
     Service/UserService.h

@@ -87,12 +87,37 @@
           </widget>
          </item>
          <item>
-          <widget class="QLineEdit" name="keyEdit">
-           <property name="maxLength">
-            <number>64</number>
+          <widget class="QComboBox" name="keyBox">
+           <property name="minimumSize">
+            <size>
+             <width>220</width>
+             <height>0</height>
+            </size>
            </property>
-           <property name="placeholderText">
-            <string>admin-超级管理员，common-普通用户</string>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="keyHelp">
+           <property name="minimumSize">
+            <size>
+             <width>16</width>
+             <height>16</height>
+            </size>
+           </property>
+           <property name="maximumSize">
+            <size>
+             <width>16</width>
+             <height>16</height>
+            </size>
+           </property>
+           <property name="toolTip">
+            <string>common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限</string>
+           </property>
+           <property name="styleSheet">
+            <string notr="true">image: url(:/Resources/help.svg);</string>
+           </property>
+           <property name="text">
+            <string/>
            </property>
           </widget>
          </item>
@@ -295,6 +320,8 @@
    </item>
   </layout>
  </widget>
- <resources/>
+ <resources>
+  <include location="../../../../Resource.qrc"/>
+ </resources>
  <connections/>
 </ui>

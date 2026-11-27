@@ -149,6 +149,24 @@ static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
 
 }
 
+static void collectMenuNames(const QList<std::shared_ptr<Menu>>& menus, QSet<QString>& names)
+{
+	for (const auto& menu : menus) {
+		if (!menu) {
+			continue;
+		}
+		names.insert(menu->function_name);
+		collectMenuNames(menu->children, names);
+	}
+}
+
+QSet<QString> MenuMgrPage::existingMenuNames() const
+{
+	QSet<QString> names;
+	collectMenuNames(m_allMenus, names);
+	return names;
+}
+
 static void recursionFn(const QList<std::shared_ptr<Menu>>& menus, QStandardItem* parentItem) {
 		for (auto& menu : menus) {
 			auto items= GetMenuItem(menu);
@@ -164,6 +182,10 @@ void MenuMgrPage::on_searchBtn_clicked()
 	}
 
 	auto menuService = MenuService::instance();
+
+	// 菜单以树展示、没有分页器：同步保存一份全量树在内存里，
+	// 供上级菜单下拉和新增查重用（查重时不再查数据库）
+	m_allMenus = menuService->GetMenuTree();
 
 	//搜索框和筛选栏同时生效：全部=-1(不过滤)，内链=0，外链=1
 	const int is_frame = ui->comboBox->currentIndex() - 1;
@@ -194,7 +216,8 @@ void MenuMgrPage::on_Add_clicked()
 		connect(m_addDlg.data(), &MenuAddDlg::sig_saved,
 			this, &MenuMgrPage::on_Renovate_clicked);
 	}
-	m_addDlg->setMenus(MenuService::instance()->GetMenuTree());
+	m_addDlg->setMenus(m_allMenus);
+	m_addDlg->setExistingNames(existingMenuNames());
 	Coating::instance()->popup(m_addDlg.data());
 }
 
@@ -235,6 +258,7 @@ void MenuMgrPage::add_item(std::shared_ptr<Menu>& menu)
 			this, &MenuMgrPage::on_Renovate_clicked);
 	}
 	m_addDlg->setMenus(menu);
+	m_addDlg->setExistingNames(existingMenuNames());
 	Coating::instance()->popup(m_addDlg.data());
 }
 

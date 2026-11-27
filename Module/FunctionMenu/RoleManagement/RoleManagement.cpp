@@ -341,6 +341,27 @@ void RoleManagement::loadPage(int page)
 	setBatchSelectMode(m_batchSelectMode);
 }
 
+void RoleManagement::existingRoleKeys(QSet<QString>& names, QSet<QString>& keys) const
+{
+	// 只看内存里翻过的页（m_pageCache）+ 当前表格显示的行，不为此查数据库
+	for (auto it = m_pageCache.constBegin(); it != m_pageCache.constEnd(); ++it) {
+		for (const auto& role : it.value()) {
+			if (role) {
+				names.insert(role->role_name);
+				keys.insert(role->role_key);
+			}
+		}
+	}
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		const auto* item = m_model->item(row, ColOperation);
+		const auto role = item ? item->data(Qt::UserRole).value<std::shared_ptr<Role>>() : nullptr;
+		if (role) {
+			names.insert(role->role_name);
+			keys.insert(role->role_key);
+		}
+	}
+}
+
 void RoleManagement::on_ResetBtn_clicked()
 {
 	ui->searchbox->clear();
@@ -393,6 +414,13 @@ void RoleManagement::openEditDlg(const std::shared_ptr<Role>& role)
 		m_addDlg = new RoleAddDlg;
 		connect(m_addDlg.data(), &RoleAddDlg::sig_saved,
 			this, &RoleManagement::on_Renovate_clicked);
+	}
+	if (!role) {
+		// 新增态：把内存缓存里已有的名称/标识交给弹窗查重
+		QSet<QString> names;
+		QSet<QString> keys;
+		existingRoleKeys(names, keys);
+		m_addDlg->setExistingKeys(names, keys);
 	}
 	m_addDlg->setRole(role);
 	Coating::instance()->popup(m_addDlg.data());

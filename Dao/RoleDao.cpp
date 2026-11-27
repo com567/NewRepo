@@ -1,4 +1,5 @@
 #include "RoleDao.h"
+#include "Dao/RoleMenuDao.h"
 #include "DatabaseMap.h"
 
 #include <QDate>
@@ -200,57 +201,22 @@ bool RoleDao::insert_role(const std::shared_ptr<Role>& role, const QSqlDatabase&
 
 QSet<quint32> RoleDao::menuIdsOfRole(qint32 roleId, const QSqlDatabase& con)
 {
+	// role_menu 的实际读写已拆到 RoleMenuDao；这里保留同名接口兼容旧调用方。
 	QSet<quint32> ids;
-	if (roleId <= 0) {
-		return ids;
-	}
-	QSqlQuery query(con);
-	if (!execQuery(query, QStringLiteral("SELECT menu_id FROM role_menu WHERE role_id = ?"),
-		QVariantList{ roleId }, "RoleDao::menuIdsOfRole")) {
-		return ids;
-	}
-	while (query.next()) {
-		ids.insert(query.value(0).toUInt());
+	for (qint32 id : RoleMenuDao::instance()->menuIdsOfRole(roleId, con)) {
+		ids.insert(static_cast<quint32>(id));
 	}
 	return ids;
 }
 
 bool RoleDao::setMenuIdsOfRole(qint32 roleId, const QSet<quint32>& menuIds, const QSqlDatabase& con)
 {
-	if (roleId <= 0) {
-		return false;
+	// 同上：兼容接口，事务与批量插入都在 RoleMenuDao::replacePairs() 内完成。
+	QList<qint32> ids;
+	for (quint32 id : menuIds) {
+		ids.append(static_cast<qint32>(id));
 	}
-
-	// QSqlDatabase::transaction() 不是 const，拷一份共享同一个 driver 来开事务
-	QSqlDatabase db = con;
-	if (!db.transaction()) {
-		qDebug() << "RoleDao::setMenuIdsOfRole transaction failed:" << db.lastError().text();
-		return false;
-	}
-
-	QSqlQuery del(db);
-	if (!execQuery(del, QStringLiteral("DELETE FROM role_menu WHERE role_id = ?"),
-		QVariantList{ roleId }, "RoleDao::setMenuIdsOfRole delete")) {
-		db.rollback();
-		return false;
-	}
-
-	QSqlQuery ins(db);
-	if (!ins.prepare(QStringLiteral("INSERT INTO role_menu (role_id, menu_id) VALUES (?, ?)"))) {
-		qDebug() << "RoleDao::setMenuIdsOfRole prepare failed:" << ins.lastError().text();
-		db.rollback();
-		return false;
-	}
-	for (quint32 menuId : menuIds) {
-		ins.addBindValue(roleId);
-		ins.addBindValue(static_cast<int>(menuId));
-		if (!ins.exec()) {
-			qDebug() << "RoleDao::setMenuIdsOfRole insert failed:" << ins.lastError().text();
-			db.rollback();
-			return false;
-		}
-	}
-	return db.commit();
+	return RoleMenuDao::instance()->replacePairs(roleId, ids, con);
 }
 
 bool RoleDao::update_role(const std::shared_ptr<Role>& role, const QSqlDatabase& con)

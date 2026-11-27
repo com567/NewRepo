@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_MenuAddDlg.h"
+#include <QSet>
 #include <QWidget>
 #include <memory>
 
@@ -30,6 +31,8 @@ public:
 	// 传入要修改的菜单；nullptr 等同新增态
 	void setEditMenu(const std::shared_ptr<Menu>& menu);
 	bool isCreate() const { return !m_editMenu; }
+	// 查重用：页面把内存里已有的菜单名传进来，新增保存前直接比对，不再查数据库
+	void setExistingNames(const QSet<QString>& names);
 
 	void slot_cut_page(const QString& type);
 
@@ -45,6 +48,7 @@ public slots:
 private:
 	Ui::MenuAddDlgClass* ui;
 	std::shared_ptr<Menu> m_editMenu{};
+	QSet<QString> m_existingNames;
 
 	void createMenu(const std::shared_ptr<Menu>& parent);
 	void clearFields();

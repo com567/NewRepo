@@ -2,7 +2,9 @@
 
 #include "Common/Base/Singleton.hpp"
 #include "Dao/RoleDao.h"
+#include "Dao/RoleMenuDao.h"
 
+#include <QList>
 #include <QSet>
 #include <memory>
 
@@ -48,4 +50,5 @@ private:
 	QString currentActor() const;
 
 	std::shared_ptr<RoleDao> m_dao{ RoleDao::instance() };
+	std::shared_ptr<RoleMenuDao> m_menuDao{ RoleMenuDao::instance() };
 };

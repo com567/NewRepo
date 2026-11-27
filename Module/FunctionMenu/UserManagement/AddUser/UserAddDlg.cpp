@@ -126,27 +126,28 @@ void UserAddDlg::on_define_clicked()
 		return;
 	}
 
-	try {
-		auto* service = UserService::instance();
-		const bool ok = create ? service->insertUser(user) : service->updateUser(user);
-		if (!ok) {
+	// 超管写操作统一警告确认：校验通过后才提示，取消则什么都不做。
+	// 点确定后立刻关掉本弹窗，写库交给线程池，结果回主线程再弹通知。
+	ContextHolder::confirmSuperAdminWriteAsync(create
+		? QStringLiteral("新增用户") : QStringLiteral("修改用户"),
+		this,
+		[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由页面复用
+		[user, create]() -> AsyncWriteResult {
+			auto* service = UserService::instance();
+			const bool ok = create ? service->insertUser(user) : service->updateUser(user);
+			if (!ok) {
+				return { false, QStringLiteral("保存失败，请检查权限或数据库连接") };
+			}
+			return { true, create ? QStringLiteral("新增用户成功") : QStringLiteral("修改用户成功") };
+		},
+		[this](const AsyncWriteResult& result) {
 			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Error,
-				QStringLiteral("保存失败，请检查权限或数据库连接"));
-			return;
-		}
-	}
-	catch (const std::exception& e) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, e.what());
-		return;
-	}
-
-	NotifyTipManager::instance()->addNotifyTip(
-		NotifyTipBox::IconType::Success,
-		create ? QStringLiteral("新增用户成功") : QStringLiteral("修改用户成功"));
-	emit sig_saved();
-	// 不设 WA_DeleteOnClose：close() 只隐藏，对象由 UserManagement 复用
-	close();
+				result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+				result.message);
+			if (result.ok) {
+				emit sig_saved();   // 页面刷新也只在成功时做
+			}
+		});
 }
 
 void UserAddDlg::on_remove_clicked()

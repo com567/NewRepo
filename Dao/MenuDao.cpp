@@ -51,7 +51,8 @@ namespace {
  * menu 传 nullptr 表示取该用户可见的完整平铺列表；非 nullptr 时只取它的直接子菜单。
  *
  * 权限口径：
- * - 超级管理员（remark=超级管理员 或 role_key=admin）：看全部启用菜单；
+ * - 可读全部菜单（remark=超级管理员/教职员工，或绑定 role_key=admin/teacher）：看全部启用菜单；
+ *   教职员工只是可读，写操作仍由 ContextHolder::isSuperAdmin() 单独拦截；
  * - 其他用户：按 Function_menu.perms 判定，perms != admin 的菜单全部可见；
  *   perms = admin 的菜单整棵子树不可见（角色管理 52、系统管理 53、日志管理 54
  *   及其子节点登录日志 251 / 操作日志 252）。
@@ -86,15 +87,19 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuListByUserId(const std::shared_ptr<
 		return {};
 	}
 	const qlonglong realUserId = userQuery.value(QStringLiteral("id")).toLongLong();
-	bool isSuperAdmin = ContextHolder::isSuperAdminRole(userQuery.value(QStringLiteral("remark")).toString());
+	const QString remark = userQuery.value(QStringLiteral("remark")).toString();
+	// teacher 与 admin 一样能读全部菜单；是否能写由 ContextHolder::isSuperAdmin() 决定
+	bool canViewAllMenus = ContextHolder::isSuperAdminRole(remark)
+		|| ContextHolder::isTeacherRole(remark);
 
 	QList<std::shared_ptr<Menu>> all = GetMenuTree(con);   // 已过滤 is_active=1 并排好序
 	if (all.isEmpty()) {
 		return all;
 	}
 
-	if (!isSuperAdmin) {
-		// 用户达到了 admin 角色也算超管；这一步只用来认角色，不再查 role_menu 白名单
+	if (!canViewAllMenus) {
+		// 绑定 admin / teacher 角色的用户都能读全部菜单；这一步只用来认角色，
+		// 不查 role_menu 白名单（可见性由 role_key / perms 决定）
 		QSqlQuery roleQuery(con);
 		roleQuery.prepare(QStringLiteral(
 			"SELECT r.role_key FROM role_user ru "
@@ -105,15 +110,17 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuListByUserId(const std::shared_ptr<
 			qDebug() << "MenuDao::GetMenuListByUserId role query error:" << roleQuery.lastError().text();
 		} else {
 			while (roleQuery.next()) {
-				if (ContextHolder::isSuperAdminRoleKey(roleQuery.value(QStringLiteral("role_key")).toString())) {
-					isSuperAdmin = true;
+				const QString roleKey = roleQuery.value(QStringLiteral("role_key")).toString();
+				if (ContextHolder::isSuperAdminRoleKey(roleKey)
+					|| ContextHolder::isTeacherRoleKey(roleKey)) {
+					canViewAllMenus = true;
 					break;
 				}
 			}
 		}
 	}
 
-	if (!isSuperAdmin) {
+	if (!canViewAllMenus) {
 		// 可见性由 perms 决定：所有非 admin 菜单都可读，role_menu 里配没配都不影响。
 		const auto index = menuIndex(all);
 		QList<std::shared_ptr<Menu>> visible;
@@ -157,8 +164,10 @@ QList<std::shared_ptr<Menu>> MenuDao::GetMenuListByUserId(const std::shared_ptr<
 QList<std::shared_ptr<Menu>> MenuDao::GetAssignableMenuList(const QString& roleKey, const QSqlDatabase& con)
 {
 	auto all = GetMenuTree(con);
-	// admin 角色可分配全部菜单；其它角色只能分配 perms=common 的菜单
-	if (ContextHolder::isSuperAdminRoleKey(roleKey.trimmed())) {
+	// 这里的「可分配」等价于「该角色可读哪些菜单」，角色弹窗的菜单树直接拿它算勾选：
+	// admin / teacher 可读全部菜单；其它角色只能读 perms != admin 的菜单。
+	if (ContextHolder::isSuperAdminRoleKey(roleKey.trimmed())
+		|| ContextHolder::isTeacherRoleKey(roleKey.trimmed())) {
 		return all;
 	}
 	QList<std::shared_ptr<Menu>> assignable;

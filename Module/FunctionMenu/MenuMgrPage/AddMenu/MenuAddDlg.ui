@@ -475,15 +475,37 @@ background-color: rgb(255, 255, 255);
           </widget>
          </item>
          <item>
-          <widget class="QLineEdit" name="power">
+          <widget class="QComboBox" name="powerBox">
            <property name="minimumSize">
             <size>
-             <width>0</width>
+             <width>180</width>
              <height>25</height>
             </size>
            </property>
-           <property name="placeholderText">
-            <string>请输入权限字符</string>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="powerHelp">
+           <property name="minimumSize">
+            <size>
+             <width>16</width>
+             <height>16</height>
+            </size>
+           </property>
+           <property name="maximumSize">
+            <size>
+             <width>16</width>
+             <height>16</height>
+            </size>
+           </property>
+           <property name="toolTip">
+            <string>common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限</string>
+           </property>
+           <property name="styleSheet">
+            <string notr="true">image: url(:/Resources/help.svg);</string>
+           </property>
+           <property name="text">
+            <string/>
            </property>
           </widget>
          </item>

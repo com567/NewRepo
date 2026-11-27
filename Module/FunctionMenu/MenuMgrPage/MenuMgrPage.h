@@ -2,7 +2,9 @@
 
 #include "ui_MenuMgrPage.h"
 #include <QWidget>
+#include <QList>
 #include <QPointer>
+#include <QSet>
 #include <QStandardItemModel>
 
 class MenuAddDlg;
@@ -34,10 +36,14 @@ protected:
 private:
 	Ui::MenuMgrPageClass *ui;
 	QStandardItemModel* m_model{};
+	// 菜单是树形展示、没有分页器：另存一份全量菜单树在内存里，供上级菜单下拉和新增查重用
+	QList<std::shared_ptr<Menu>> m_allMenus;
 	// 新增 / 修改共用同一个弹窗实例（Coating 摘 parent 后手动释放）
 	QPointer<MenuAddDlg> m_addDlg{};
 	QPointer<MsgBox> m_msgBox{};
 	QPointer<MsgBox> m_delMsgBox();
+	// 从内存里的全量菜单树收集已有名称，不查数据库
+	QSet<QString> existingMenuNames() const;
 	void add_item(std::shared_ptr<Menu>&menu);
 	void openEditDlg(const std::shared_ptr<Menu>& menu);
 

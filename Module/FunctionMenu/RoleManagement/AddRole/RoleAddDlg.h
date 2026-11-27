@@ -30,6 +30,8 @@ public:
 
 	void setRole(const std::shared_ptr<Role>& role);
 	bool isCreate() const { return m_isCreate; }
+	// 查重用：页面把内存里已有的角色名/权限标识传进来，新增保存前直接比对，不再查数据库
+	void setExistingKeys(const QSet<QString>& names, const QSet<QString>& keys);
 
 signals:
 	// 保存成功后发出，RoleManagement 收到后刷新列表（新增/修改共用）
@@ -50,5 +52,7 @@ private:
 	QStandardItemModel* m_menuModel{};
 	std::shared_ptr<Role> m_role{};
 	bool m_isCreate{ true };
-	bool m_builtin{ false };   // 内置的「超级管理员」角色，禁止改名/改标识/停用
+	bool m_builtin{ false };   // 系统角色（admin / teacher），禁止改名/改标识/停用
+	QSet<QString> m_existingNames;
+	QSet<QString> m_existingKeys;
 };

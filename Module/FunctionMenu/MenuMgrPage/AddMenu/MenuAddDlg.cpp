@@ -1,5 +1,6 @@
 #include "Common/Constants/UserConstant.hpp"
 #include "Common/Notify/NotifyTipManager.h"
+#include "Common/Widgets/PermissionCombo.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/Menu.hpp"
 #include "MenuAddDlg.h"
@@ -17,6 +18,11 @@ MenuAddDlg::MenuAddDlg(QWidget* parent)
 	ui->setupUi(this);
 
 	setAttribute(Qt::WA_StyledBackground);
+
+	// 权限字符改成下拉选择：只提供 common / admin 两档，
+	// teacher 读全部菜单，不需要在菜单表里标识
+	PermissionCombo::fill(ui->powerBox, false);
+	ui->powerHelp->setToolTip(ContextHolder::permissionHelpText());
 
 	connect(ui->Menu, &QRadioButton::clicked, this, [this] { slot_cut_page(UserConstant::TYPE_MENU); });
 	connect(ui->Content, &QRadioButton::clicked, this, [this] { slot_cut_page(UserConstant::TYPE_DIR); });
@@ -41,7 +47,7 @@ void MenuAddDlg::clearFields()
 	ui->RoutingName_2->clear();
 	ui->RoutingSite->clear();
 	ui->moudle_site->clear();
-	ui->power->clear();
+	PermissionCombo::select(ui->powerBox, ContextHolder::normalRoleKey(), false);
 	ui->show_index->setValue(0);
 	ui->Menu->setChecked(true);
 	ui->Content->setChecked(false);
@@ -51,6 +57,12 @@ void MenuAddDlg::clearFields()
 	ui->MenuStatus_1->setChecked(true);
 	ui->MenuStatus_0->setChecked(false);
 	slot_cut_page(UserConstant::TYPE_MENU);
+}
+
+void MenuAddDlg::setExistingNames(const QSet<QString>& names)
+{
+	// 只做内存比对；页面每次新增前都会重新传入当前全量菜单树里的名字
+	m_existingNames = names;
 }
 
 void MenuAddDlg::setEditMenu(const std::shared_ptr<Menu>& menu)
@@ -71,7 +83,7 @@ void MenuAddDlg::setEditMenu(const std::shared_ptr<Menu>& menu)
 	ui->MenuName->setText(menu->function_name);
 	ui->RoutingSite->setText(menu->path);
 	ui->moudle_site->setText(menu->component);
-	ui->power->setText(menu->perms);
+	PermissionCombo::select(ui->powerBox, menu->perms, false);
 	ui->show_index->setValue(static_cast<int>(menu->order_num));
 	ui->is_link->setChecked(menu->is_frame == 1);
 	ui->is_show->setChecked(menu->is_visible != 1);
@@ -161,6 +173,13 @@ void MenuAddDlg::on_define_clicked()
 		return;
 	}
 
+	// 内存查重：菜单树没有分页器，页面保存了一份全量树在内存里，新增时直接比对名字
+	if (create && m_existingNames.contains(ui->MenuName->text().trimmed())) {
+		NotifyTipManager::instance()->addNotifyTip(
+			NotifyTipBox::IconType::Error, QStringLiteral("菜单名称已存在"));
+		return;
+	}
+
 	// 修改态在副本上改，保存失败不会污染树里原来的 menu
 	auto menu = create ? std::make_shared<Menu>() : std::make_shared<Menu>(*m_editMenu);
 
@@ -196,31 +215,33 @@ void MenuAddDlg::on_define_clicked()
 	menu->order_num = static_cast<quint8>(ui->show_index->value());
 	menu->path = ui->RoutingSite->text().trimmed();
 	menu->component = ui->moudle_site->text().trimmed();
-	menu->perms = ui->power->text().trimmed();
+	menu->perms = PermissionCombo::currentKey(ui->powerBox);
 	menu->is_frame = ui->is_link->isChecked() ? 1 : 0;
 	menu->is_visible = ui->is_show->isChecked() ? 0 : 1;
 	menu->is_active = ui->MenuStatus_0->isChecked() ? 0 : 1;
 
-	try {
-		auto* service = MenuService::instance();
-		const bool ok = create ? service->insertMenu(menu) : service->updateMenu(menu);
-		if (!ok) {
+	// 超管写操作统一警告确认：校验通过后才提示，取消则什么都不做。
+	// 点确定立即关弹窗，写库放到线程池，成功通知与页面刷新回主线程执行。
+	ContextHolder::confirmSuperAdminWriteAsync(create
+		? QStringLiteral("新增菜单") : QStringLiteral("修改菜单"),
+		this,
+		[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由 MenuMgrPage 复用
+		[menu, create]() -> AsyncWriteResult {
+			auto* service = MenuService::instance();
+			const bool ok = create ? service->insertMenu(menu) : service->updateMenu(menu);
+			if (!ok) {
+				return { false, QStringLiteral("保存失败，请检查权限或数据库连接") };
+			}
+			return { true, QStringLiteral("保存成功，ID:%1").arg(menu->function_id) };
+		},
+		[this](const AsyncWriteResult& result) {
 			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Error, QStringLiteral("保存失败，请检查权限或数据库连接"));
-			return;
-		}
-		NotifyTipManager::instance()->addNotifyTip(
-			NotifyTipBox::IconType::Success,
-			QStringLiteral("保存成功，ID:%1").arg(menu->function_id));
-	}
-	catch (const std::exception& e) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, e.what());
-		return;
-	}
-
-	emit sig_saved();
-	// 不设 WA_DeleteOnClose：close() 只隐藏，对象由 MenuMgrPage 复用
-	close();
+				result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+				result.message);
+			if (result.ok) {
+				emit sig_saved();
+			}
+		});
 }
 
 void MenuAddDlg::on_Previous_clicked()

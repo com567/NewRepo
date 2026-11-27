@@ -6,6 +6,7 @@
 #include <QWidget>
 #include <QPointer>
 #include <QHash>
+#include <QSet>
 #include <memory>
 
 class RoleAddDlg;
@@ -61,6 +62,8 @@ private:
 
 	void reload();
 	void loadPage(int page);
+	// 从内存页缓存收集已有角色名/权限标识，供新增弹窗查重（不查数据库）
+	void existingRoleKeys(QSet<QString>& names, QSet<QString>& keys) const;
 	void setBatchSelectMode(bool enabled);
 	QPointer<MsgBox> m_delMsgBox();
 	// role 为空 = 新增，否则 = 修改；弹窗对象只创建一次，后续复用

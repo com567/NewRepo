@@ -13,7 +13,7 @@ public:
 	QList<std::shared_ptr<Menu>> GetMenuList(const QSqlDatabase& con = getConnection());
 	//获取指定用户的菜单列表
 	QList<std::shared_ptr<Menu>> GetMenuListByUserId(const std::shared_ptr<Menu>& menu,const QString&userId,const QSqlDatabase& con = getConnection());
-	//角色可分配的菜单：admin 角色全部，其它角色仅 perms != admin（只取 is_active=1）
+	//角色可读的菜单：admin / teacher 全部，其它角色仅 perms != admin（只取 is_active=1）
 	QList<std::shared_ptr<Menu>> GetAssignableMenuList(const QString& roleKey, const QSqlDatabase& con = getConnection());
 
 	QList<std::shared_ptr<Menu>> GetMenuTree(const QSqlDatabase&con=getConnection());

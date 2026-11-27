@@ -8,13 +8,30 @@
 
 namespace {
 
-	// 内置超级管理员角色：role.sql 里是 ('超级管理员', 'admin')。
-	// 删掉它或改掉它的标识，用户表 remark 里的「超级管理员」就失去对应角色，
-	// 整套权限判定会悬空，所以这两个动作在业务层直接拒绝。
+	// 按 role_key 取该角色可读的菜单 id（teacher 与 admin 一样读全部，common 读非 admin）
+	QList<qint32> assignableMenuIds(const QString& roleKey)
+	{
+		QList<qint32> ids;
+		for (const auto& menu : MenuDao::instance()->GetAssignableMenuList(roleKey)) {
+			if (menu) {
+				const qint32 id = static_cast<qint32>(menu->function_id);
+				if (!ids.contains(id)) {
+					ids.append(id);
+				}
+			}
+		}
+		return ids;
+	}
+
+	// 权限标识驱动行为的角色：超级管理员 ('超级管理员', 'admin') 与教职员工 ('教职员工', 'teacher')。
+	// 改掉它们的名称/标识，用户表 remark 或 role_user 就会失去对应角色，权限判定悬空，
+	// 所以改名/改标识/停用/删除在业务层统一拒绝（新增时不受影响）。
 	bool isBuiltinAdmin(const std::shared_ptr<Role>& role)
 	{
 		return role && (role->role_name == ContextHolder::superAdminRole()
-			|| ContextHolder::isSuperAdminRoleKey(role->role_key));
+			|| ContextHolder::isSuperAdminRoleKey(role->role_key)
+			|| role->role_name == ContextHolder::teacherRole()
+			|| ContextHolder::isTeacherRoleKey(role->role_key));
 	}
 
 	void validateFields(const std::shared_ptr<Role>& role)
@@ -100,10 +117,23 @@ bool RoleService::insertRole(const std::shared_ptr<Role>& role)
 	toInsert->creator = currentActor();
 	toInsert->update_by.clear();
 	toInsert->is_unsubscribe = 1;
-	if (!m_dao->insert_role(toInsert)) {
+
+	// 界面传进来的 menu_ids 再按 perms 过滤一遍，防绕过界面直接塞 admin 菜单。
+	// 过滤在写库前完成，DAO 的 insertRoleWithMenus 只认过滤后的列表。
+	const QList<qint32> allowed = assignableMenuIds(toInsert->role_key);
+	QList<qint32> filtered;
+	for (qint32 id : toInsert->menu_ids) {
+		if (allowed.contains(id)) {
+			filtered.append(id);
+		}
+	}
+	toInsert->menu_ids = filtered;
+
+	// role 表 + role_menu 表在同一个事务里写：要么全成功，要么全回滚
+	if (!m_menuDao->insertRoleWithMenus(toInsert)) {
 		return false;
 	}
-	// 自增 id 回填给界面，保存后紧接着要写 role_menu
+	// 自增 id 回填给界面（insertRoleWithMenus 内部由 RoleDao::insert_role 填好）
 	role->role_id = toInsert->role_id;
 	return true;
 }
@@ -124,7 +154,7 @@ bool RoleService::updateRole(const std::shared_ptr<Role>& role)
 	}
 	if (isBuiltinAdmin(old)
 		&& (old->role_name != role->role_name || old->role_key != role->role_key)) {
-		throw std::runtime_error("内置超级管理员角色的名称与权限标识不可修改");
+		throw std::runtime_error("系统角色的名称与权限标识不可修改");
 	}
 
 	if (auto same = m_dao->search_by_name(role->role_name); same && same->role_id != role->role_id) {
@@ -160,19 +190,15 @@ bool RoleService::setRoleMenus(qint32 roleId, const QSet<quint32>& menuIds)
 	}
 
 	// 只有 admin 角色能拿 perms=admin 的菜单；界面勾选之外再拦一道防越权
-	QSet<quint32> assignable;
-	for (const auto& menu : MenuDao::instance()->GetAssignableMenuList(role->role_key)) {
-		if (menu) {
-			assignable.insert(menu->function_id);
-		}
-	}
-	QSet<quint32> filtered;
+	const QList<qint32> allowed = assignableMenuIds(role->role_key);
+	QList<qint32> filtered;
 	for (quint32 id : menuIds) {
-		if (assignable.contains(id)) {
-			filtered.insert(id);
+		const qint32 menuId = static_cast<qint32>(id);
+		if (allowed.contains(menuId)) {
+			filtered.append(menuId);
 		}
 	}
-	return m_dao->setMenuIdsOfRole(roleId, filtered);
+	return m_menuDao->replacePairs(roleId, filtered);
 }
 
 bool RoleService::deleteRoleById(qint32 id)
@@ -188,7 +214,7 @@ bool RoleService::deleteRoleById(qint32 id)
 		return false;
 	}
 	if (isBuiltinAdmin(role)) {
-		throw std::runtime_error("内置超级管理员角色不能删除");
+		throw std::runtime_error("系统角色不能删除");
 	}
 	return m_dao->delete_role_by_id(id);
 }
