@@ -93,6 +93,30 @@ bool RoleMenuDao::insertPairs(const QList<RoleMenu>& pairs, const QSqlDatabase& 
 	return true;
 }
 
+bool RoleMenuDao::deletePairsOfRole(qint32 roleId, const QSqlDatabase& con)
+{
+	if (roleId <= 0) {
+		return false;
+	}
+
+	QSqlQuery query(con);
+	return execQuery(query, QStringLiteral("DELETE FROM ") + roleMenuTable()
+		+ QStringLiteral(" WHERE role_id = ?"), QVariantList{ roleId },
+		"RoleMenuDao::deletePairsOfRole");
+}
+
+bool RoleMenuDao::replacePairsInTx(qint32 roleId, const QList<qint32>& menuIds, const QSqlDatabase& con)
+{
+	// 调用方必须已开事务，本函数自己不 commit / rollback
+	QSqlQuery del(con);
+	if (!execQuery(del, QStringLiteral("DELETE FROM ") + roleMenuTable()
+		+ QStringLiteral(" WHERE role_id = ?"), QVariantList{ roleId },
+		"RoleMenuDao::replacePairsInTx delete")) {
+		return false;
+	}
+	return insertPairs(roleId, menuIds, con);
+}
+
 bool RoleMenuDao::replacePairs(qint32 roleId, const QList<qint32>& menuIds, const QSqlDatabase& con)
 {
 	if (roleId <= 0) {
@@ -106,15 +130,7 @@ bool RoleMenuDao::replacePairs(qint32 roleId, const QList<qint32>& menuIds, cons
 		return false;
 	}
 
-	QSqlQuery del(db);
-	if (!execQuery(del, QStringLiteral("DELETE FROM ") + roleMenuTable()
-		+ QStringLiteral(" WHERE role_id = ?"), QVariantList{ roleId },
-		"RoleMenuDao::replacePairs delete")) {
-		db.rollback();
-		return false;
-	}
-
-	if (!insertPairs(roleId, menuIds, db)) {
+	if (!replacePairsInTx(roleId, menuIds, db)) {
 		db.rollback();
 		return false;
 	}
@@ -159,6 +175,72 @@ bool RoleMenuDao::insertRoleWithMenus(const std::shared_ptr<Role>& role, const Q
 
 	if (!db.commit()) {
 		qDebug() << "RoleMenuDao::insertRoleWithMenus commit failed:" << db.lastError().text();
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
+bool RoleMenuDao::updateRoleWithMenus(const std::shared_ptr<Role>& role,
+	const QList<qint32>& menuIds, const QSqlDatabase& con)
+{
+	if (!role || role->role_id <= 0) {
+		return false;
+	}
+
+	// role 表与 role_menu 必须共用一条连接上的同一个事务
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "RoleMenuDao::updateRoleWithMenus transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 更新 role 表
+	if (!RoleDao::instance()->update_role(role, db)) {
+		db.rollback();
+		return false;
+	}
+
+	// 2) 覆盖写 role_menu； delete + insert 在同一事务内，不另开事务
+	if (!replacePairsInTx(role->role_id, menuIds, db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		qDebug() << "RoleMenuDao::updateRoleWithMenus commit failed:" << db.lastError().text();
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
+bool RoleMenuDao::deleteRoleWithMenus(qint32 roleId, const QSqlDatabase& con)
+{
+	if (roleId <= 0) {
+		return false;
+	}
+
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "RoleMenuDao::deleteRoleWithMenus transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 伪删除 role（user_state = 0）
+	if (!RoleDao::instance()->delete_role_by_id(roleId, db)) {
+		db.rollback();
+		return false;
+	}
+
+	// 2) 清掉该角色的全部授权对，避免停用后 role_menu 残留脏数据
+	if (!deletePairsOfRole(roleId, db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		qDebug() << "RoleMenuDao::deleteRoleWithMenus commit failed:" << db.lastError().text();
 		db.rollback();
 		return false;
 	}

@@ -318,6 +318,19 @@ bool UserDao::modify_phoneNumber(qint32 id, const QString& phone_number, const Q
     return true;
 }
 
+bool UserDao::modify_remark(qint32 id, const QString& remark, const QSqlDatabase& con)
+{
+    // remark 是 NULL 表示没有特殊角色；多个 NULL 合法，别写空串
+    QVariant value = remark.isEmpty() ? QVariant() : QVariant(remark);
+    SqlUpdateBuilder up("Taoist_temple_user");
+    up.set("remark", value).whereEq("id", id);
+    if (!up.exec(con)) {
+        qDebug() << "UserDao::modify_remark error";
+        return false;
+    }
+    return true;
+}
+
 bool UserDao::delete_user_by_id(qint32 id, const QSqlDatabase& con)
 {
 	// 伪删除：不再 DELETE 整行，只把状态置 0（= 禁用）。

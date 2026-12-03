@@ -174,18 +174,24 @@ UserManagement::UserManagement(QWidget* parent)
 			Coating::instance()->popup(box);
 			connect(box, &MsgBox::Ok_clicked, this, [this, user] {
 				// 确认框弹出期间身份若变化，这道守卫保证仍删不掉（内部回调静默拒绝）
-				if (!ContextHolder::isSuperAdmin()) {
+				if (!ContextHolder::isSuperAdmin() || !user) {
 					return;
 				}
-				auto* userService = UserService::instance();
-				// 原来这里只判了 service 是否存在就直接报"删除成功"，
-				// 实际没调删除接口；一并补上真实删除和结果判断
-				if (!user || !userService || !userService->delete_user_by_id(user->id)) {
-					NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "删除失败");
-					return;
-				}
-				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Success, "删除成功");
-				on_searchBtn_clicked();
+				const qint32 userId = user->id;
+				AsyncDb::run(this,
+					[userId]() -> AsyncWriteResult {
+						return UserService::instance()->delete_user_by_id(userId)
+							? AsyncWriteResult{ true, QStringLiteral("删除成功") }
+							: AsyncWriteResult{ false, QStringLiteral("删除失败") };
+					},
+					[this](const AsyncWriteResult& result) {
+						NotifyTipManager::instance()->addNotifyTip(
+							result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+							result.message);
+						if (result.ok) {
+							on_searchBtn_clicked();
+						}
+					});
 				});
 		}
 		else {
@@ -304,11 +310,6 @@ void UserManagement::on_searchBtn_clicked()
 
 void UserManagement::reload()
 {
-    auto userService = UserService::instance();
-    if (!userService) {
-        return;
-    }
-
     //记录本次查询条件：翻页和排序翻转都按它重查，缓存失效后数据仍一致
     m_keyword = ui->searchbox->text().trimmed();
     m_gender.clear();
@@ -327,33 +328,76 @@ void UserManagement::reload()
         break;
     }
 
-    //条件变了旧页缓存全部作废；总条数只查一次，翻页不再查
+    //条件变了旧页缓存全部作废；总条数和当前页都在后台线程查
     m_pageCache.clear();
-    m_pager->setTotalCount(userService->search_users_count(m_keyword, m_gender, m_remark));
-    loadPage(m_pager->currentPage());
+    const quint64 token = m_querySerial.next();
+    AsyncDb::query<qint64>(this,
+        [keyword = m_keyword, gender = m_gender, remark = m_remark]() {
+            return UserService::instance()->search_users_count(keyword, gender, remark);
+        },
+        [this, token](const AsyncQueryResult<qint64>& result) {
+            if (!m_querySerial.isCurrent(token)) {
+                return;
+            }
+            if (!result.ok) {
+                NotifyTipManager::instance()->addNotifyTip(
+                    NotifyTipBox::IconType::Error, "查询用户失败");
+                return;
+            }
+            m_pager->setTotalCount(result.value);
+            requestPage(m_pager->currentPage(), token);
+        });
 }
 
 void UserManagement::loadPage(int page)
 {
-    auto userService = UserService::instance();
-    if (!userService) {
-        return;
-    }
+    // 分页器点页触发：开一个新代次，旧查询的结果会被丢弃
+    requestPage(page, m_querySerial.next());
+}
+
+void UserManagement::requestPage(int page, quint64 token)
+{
+    auto fill = [this](const QList<std::shared_ptr<User>>& users) {
+        if (m_model->rowCount() > 0) {
+            m_model->removeRows(0, m_model->rowCount());
+        }
+        for (const auto& user : users) {
+            if (user) {
+                m_model->appendRow(GetUserItem(user));
+            }
+        }
+        setBatchSelectMode(m_batchSelectMode);
+    };
 
     //优先命中内存缓存：翻过的页不查库，来回跳转瞬时完成
     auto it = m_pageCache.constFind(page);
-    if (it == m_pageCache.constEnd()) {
-        it = m_pageCache.insert(page,
-            userService->search_users_page(page, kPageSize, m_keyword, m_gender, m_remark, m_descending));
+    if (it != m_pageCache.constEnd()) {
+        fill(it.value());
+        return;
     }
 
-    if (m_model->rowCount() > 0) {
-        m_model->removeRows(0, m_model->rowCount());
-    }
-    for (const auto& user : it.value()) {
-        m_model->appendRow(GetUserItem(user));
-    }
-    setBatchSelectMode(m_batchSelectMode);
+    // 按值捕获查询条件：job 在线程池里跑，不能读 this 上的 UI 状态
+    const auto keyword = m_keyword;
+    const auto gender = m_gender;
+    const auto remark = m_remark;
+    const bool descending = m_descending;
+    AsyncDb::query<QList<std::shared_ptr<User>>>(this,
+        [page, keyword, gender, remark, descending]() {
+            return UserService::instance()->search_users_page(
+                page, kPageSize, keyword, gender, remark, descending);
+        },
+        [this, token, page, fill](const AsyncQueryResult<QList<std::shared_ptr<User>>>& result) {
+            if (!m_querySerial.isCurrent(token)) {
+                return;
+            }
+            if (!result.ok) {
+                NotifyTipManager::instance()->addNotifyTip(
+                    NotifyTipBox::IconType::Error, "查询用户失败");
+                return;
+            }
+            auto cached = m_pageCache.insert(page, result.value);
+            fill(cached.value());
+        });
 }
 
 void UserManagement::on_Exploded_clicked(bool checked)
@@ -504,38 +548,31 @@ void UserManagement::on_Confirm_clicked()
 			return;
 		}
 
-		auto* userService = UserService::instance();
-		if (!userService) {
-			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Error, "删除失败");
-			m_batchDeleteMsgBox = nullptr;
-			box->deleteLater();
-			return;
-		}
-
-		int deletedCount = 0;
-		for (const qint32 id : selectedIds) {
-			if (userService->delete_user_by_id(id)) {
-				++deletedCount;
-			}
-		}
-
+		// 点确定立即收起弹窗、退出批量模式，逐条删除丢后台线程
 		m_batchDeleteMsgBox = nullptr;
 		box->deleteLater();
 		setBatchSelectMode(false);
-		on_searchBtn_clicked();
 
-		if (deletedCount == selectedIds.size()) {
-			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Success, "删除成功");
-		}
-		else {
-			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Error,
-				QStringLiteral("部分删除失败，成功删除 %1/%2 个用户")
-					.arg(deletedCount)
-					.arg(selectedIds.size()));
-		}
+		AsyncDb::run(this,
+			[selectedIds]() -> AsyncWriteResult {
+				int deletedCount = 0;
+				for (const qint32 id : selectedIds) {
+					if (UserService::instance()->delete_user_by_id(id)) {
+						++deletedCount;
+					}
+				}
+				const bool allOk = deletedCount == selectedIds.size();
+				return { allOk,
+					allOk ? QStringLiteral("删除成功")
+					      : QStringLiteral("部分删除失败，成功删除 %1/%2 个用户")
+							.arg(deletedCount).arg(selectedIds.size()) };
+			},
+			[this](const AsyncWriteResult& result) {
+				NotifyTipManager::instance()->addNotifyTip(
+					result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+					result.message);
+				on_searchBtn_clicked();
+			});
 	});
 
 	Coating::instance()->popup(box);

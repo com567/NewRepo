@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_RoleAddDlg.h"
+#include "Common/Utils/AsyncDbTask.hpp"
 
 #include <QSet>
 #include <QWidget>
@@ -55,4 +56,7 @@ private:
 	bool m_builtin{ false };   // 系统角色（admin / teacher），禁止改名/改标识/停用
 	QSet<QString> m_existingNames;
 	QSet<QString> m_existingKeys;
+	// 下拉切换菜单标识、复用弹窗切态都会重发查询，只接受最后一次结果
+	AsyncDb::Serial m_menuSerial;
+	AsyncDb::Serial m_sortSerial;
 };

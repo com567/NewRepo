@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_RoleManagement.h"
+#include "Common/Utils/AsyncDbTask.hpp"
 
 #include <QStandardItemModel>
 #include <QWidget>
@@ -10,7 +11,7 @@
 #include <memory>
 
 class RoleAddDlg;
-class MsgBox;
+class AssignRole;
 class PagingDevice;
 struct Role;
 
@@ -44,10 +45,10 @@ private:
 	Ui::RoleManagementClass* ui;
 	QStandardItemModel* m_model{};
 	PagingDevice* m_pager{};
-	QPointer<MsgBox> m_msgBox{};
-	QPointer<MsgBox> m_batchDeleteMsgBox{};
 	// 新增 / 修改共用同一个弹窗实例，按 setRole(nullptr / 角色) 切态
 	QPointer<RoleAddDlg> m_addDlg{};
+	// 操作列「分配」弹窗（Coating 摘 parent 后手动释放）
+	QPointer<AssignRole> m_assignDlg{};
 
 	bool m_descending{ false };
 	bool m_batchSelectMode{ false };
@@ -60,12 +61,18 @@ private:
 	//翻过的页数据留在内存里，跳转时直接命中、不查库
 	QHash<int, QList<std::shared_ptr<Role>>> m_pageCache;
 
+	// 搜索/翻页会连发多个异步查询，只接受最后一次的结果
+	AsyncDb::Serial m_querySerial;
+
 	void reload();
 	void loadPage(int page);
+	// 缓存命中直接填模型；未命中后台查库，结果回来仍只填当前代次
+	void requestPage(int page, quint64 token);
 	// 从内存页缓存收集已有角色名/权限标识，供新增弹窗查重（不查数据库）
 	void existingRoleKeys(QSet<QString>& names, QSet<QString>& keys) const;
 	void setBatchSelectMode(bool enabled);
-	QPointer<MsgBox> m_delMsgBox();
 	// role 为空 = 新增，否则 = 修改；弹窗对象只创建一次，后续复用
 	void openEditDlg(const std::shared_ptr<Role>& role);
+	// 操作列「分配」：打开角色分配弹窗（顶部 Add 仍是新增角色）
+	void openAssignDlg(const std::shared_ptr<Role>& role);
 };

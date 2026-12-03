@@ -59,6 +59,8 @@ public:
 	bool modify_dateBirth(qint32 id,const QString& date_birth, const QSqlDatabase& con = getConnection());
 	bool modify_gender(qint32 id,const QString& gender, const QSqlDatabase& con = getConnection());
 	bool modify_phoneNumber(qint32 id,const QString& phone_number, const QSqlDatabase& con = getConnection());
+	//角色分配用：只改 remark；空串写 SQL NULL（回落普通用户）。接受显式 con 以便跨表事务
+	bool modify_remark(qint32 id, const QString& remark, const QSqlDatabase& con = getConnection());
 	//伪删除：不 DELETE 整行，只把 user_state 置 0。函数名沿用上层接口，语义已是「停用」
 	bool delete_user_by_id(qint32 id, const QSqlDatabase& con = getConnection());
 

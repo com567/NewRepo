@@ -55,6 +55,9 @@ set(PROJECT_SOURCES
 	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.h
 	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.cpp
 	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.ui
+	Module/FunctionMenu/RoleManagement/AddRole/AssignRole/AssignRole.h
+	Module/FunctionMenu/RoleManagement/AddRole/AssignRole/AssignRole.cpp
+	Module/FunctionMenu/RoleManagement/AddRole/AssignRole/AssignRole.ui
 
 
 
@@ -140,6 +143,8 @@ set(PROJECT_SOURCES
     Dao/RoleDao.cpp
     Dao/RoleMenuDao.h
     Dao/RoleMenuDao.cpp
+    Dao/RoleUserDao.h
+    Dao/RoleUserDao.cpp
     Domain/Entity/RoleMenu.hpp
     Dao/SqlBuilder.hpp
 

@@ -12,6 +12,14 @@
 #include <QModelIndex>
 #include <QShowEvent>
 
+namespace {
+	// 全量树和筛选结果在同一次查询里取，避免两次查询之间数据不一致
+	struct MenuQueryData {
+		QList<std::shared_ptr<Menu>> all;
+		QList<std::shared_ptr<Menu>> filtered;
+	};
+}
+
 MenuMgrPage::MenuMgrPage(QWidget* parent)
 	: QWidget(parent)
 	, ui(new Ui::MenuMgrPageClass())
@@ -58,13 +66,21 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 			Coating::instance()->popup(box);
 			connect(box, &MsgBox::Ok_clicked, this, [this, menu] {
 				// 内部回调静默拒绝，业务层 MenuService 还会再兜一道
-				if (!ContextHolder::isSuperAdmin()) return;
-				if (!MenuService::instance()->DeleteMenu(menu)) {
-                    NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, "该菜单下有子菜单，无法删除");
-					return;
-				}
-				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Success, "删除成功");
-				on_searchBtn_clicked();
+				if (!ContextHolder::isSuperAdmin() || !menu) return;
+				AsyncDb::run(this,
+					[menu]() -> AsyncWriteResult {
+						return MenuService::instance()->DeleteMenu(menu)
+							? AsyncWriteResult{ true, QStringLiteral("删除成功") }
+							: AsyncWriteResult{ false, QStringLiteral("该菜单下有子菜单，无法删除") };
+					},
+					[this](const AsyncWriteResult& result) {
+						NotifyTipManager::instance()->addNotifyTip(
+							result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+							result.message);
+						if (result.ok) {
+							on_searchBtn_clicked();
+						}
+					});
 				});
 		}
 		else {
@@ -118,6 +134,10 @@ MenuMgrPage::~MenuMgrPage()
 
 
 static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
+	if (!menu) {
+		return {};
+	}
+
 	QList<QStandardItem*> itemlist;
 	itemlist.append(new QStandardItem(QString::number(menu->function_id)));
 
@@ -181,21 +201,37 @@ void MenuMgrPage::on_searchBtn_clicked()
 		m_model->removeRows(0, m_model->rowCount());
 	}
 
-	auto menuService = MenuService::instance();
-
-	// 菜单以树展示、没有分页器：同步保存一份全量树在内存里，
-	// 供上级菜单下拉和新增查重用（查重时不再查数据库）
-	m_allMenus = menuService->GetMenuTree();
-
 	//搜索框和筛选栏同时生效：全部=-1(不过滤)，内链=0，外链=1
+	const QString text = ui->searchbox->text().trimmed();
 	const int is_frame = ui->comboBox->currentIndex() - 1;
-	const auto menuList = menuService->SearchMenu(ui->searchbox->text().trimmed(), is_frame);
+	const quint64 token = m_querySerial.next();
 
-	for (auto& menu : menuList) {
-		auto item= GetMenuItem(menu);
-        recursionFn(menu->children, item.first());
-		m_model->appendRow(item);
-	}
+	// 全量树 + 筛选结果一次查完，结果回 GUI 线程再填模型
+	AsyncDb::query<MenuQueryData>(this,
+		[text, is_frame]() {
+			auto* service = MenuService::instance();
+			return MenuQueryData{ service->GetMenuTree(), service->SearchMenu(text, is_frame) };
+		},
+		[this, token](const AsyncQueryResult<MenuQueryData>& result) {
+			if (!m_querySerial.isCurrent(token)) {
+				return;
+			}
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(
+					NotifyTipBox::IconType::Error, "查询菜单失败");
+				return;
+			}
+			// 全量树留在内存里，供上级菜单下拉和新增查重用（查重时不再查数据库）
+			m_allMenus = result.value.all;
+			for (const auto& menu : result.value.filtered) {
+				auto item = GetMenuItem(menu);
+				if (item.isEmpty()) {
+					continue;
+				}
+				recursionFn(menu->children, item.first());
+				m_model->appendRow(item);
+			}
+		});
 }
 
 void MenuMgrPage::on_Exploded_clicked(bool checked)

@@ -1,4 +1,5 @@
 #include "Service/UserService.h"
+#include "Common/Utils/AsyncDbTask.hpp"
 #include "Common/Utils/Coating.h"
 #include "Common/Utils/Utils.h"
 #include "PersonallnfoPage.h"
@@ -71,14 +72,22 @@ void PersonallnfoPage::setAvatar(const QPixmap& pix)
 
 void PersonallnfoPage::setNickName(const QString& nick_name)
 {
-	if (!UserService::instance()->modify_nickName(nick_name)) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
-		return;
-	}
-
-	ui->nick_name->setText(nick_name);
-	ContextHolder::instance()->getSelf()->nickName = nick_name;
-	NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+	AsyncDb::run(this,
+		[nick_name]() -> AsyncWriteResult {
+			return UserService::instance()->modify_nickName(nick_name)
+				? AsyncWriteResult{ true, {} } : AsyncWriteResult{ false, {} };
+		},
+		[this, nick_name](const AsyncWriteResult& result) {
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
+				return;
+			}
+			ui->nick_name->setText(nick_name);
+			if (auto self = ContextHolder::instance()->getSelf()) {
+				self->nickName = nick_name;
+			}
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+		});
 }
 
 void PersonallnfoPage::setGender(const qint8& gender)
@@ -92,38 +101,62 @@ void PersonallnfoPage::setGender(const qint8& gender)
 		genderStr = "女";
 	else
 		return;
-	if (!UserService::instance()->modify_gender(genderStr)) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
-		return;
-	}
-	ContextHolder::instance()->getSelf()->gender = gender;
-	NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+	AsyncDb::run(this,
+		[genderStr]() -> AsyncWriteResult {
+			return UserService::instance()->modify_gender(genderStr)
+				? AsyncWriteResult{ true, {} } : AsyncWriteResult{ false, {} };
+		},
+		[this, gender](const AsyncWriteResult& result) {
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
+				return;
+			}
+			if (auto self = ContextHolder::instance()->getSelf()) {
+				self->gender = gender;
+			}
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+		});
 }
 
 void PersonallnfoPage::setBirth(const QString& birth)
 {
-	
-	if (!UserService::instance()->modify_dateBirth(birth)) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
-		return;
-	}
-
-	ui->date_birth->setText(birth);
-    ContextHolder::instance()->getSelf()->dateBirth = birth;
-	NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+	AsyncDb::run(this,
+		[birth]() -> AsyncWriteResult {
+			return UserService::instance()->modify_dateBirth(birth)
+				? AsyncWriteResult{ true, {} } : AsyncWriteResult{ false, {} };
+		},
+		[this, birth](const AsyncWriteResult& result) {
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
+				return;
+			}
+			ui->date_birth->setText(birth);
+			if (auto self = ContextHolder::instance()->getSelf()) {
+				self->dateBirth = birth;
+			}
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+		});
 }
 
 void PersonallnfoPage::setPhone(const QString& phone)
 {
-	if (!UserService::instance()->modify_phoneNumber(phone)) {
-		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
-		return;
-	}
-
-	ui->phone_number->setText(phone);
-	//同步内存里的当前用户，别处读 getSelf() 才能拿到新号码
-	ContextHolder::instance()->getSelf()->phoneNumber = phone;
-	NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+	AsyncDb::run(this,
+		[phone]() -> AsyncWriteResult {
+			return UserService::instance()->modify_phoneNumber(phone)
+				? AsyncWriteResult{ true, {} } : AsyncWriteResult{ false, {} };
+		},
+		[this, phone](const AsyncWriteResult& result) {
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_failure);
+				return;
+			}
+			ui->phone_number->setText(phone);
+			//同步内存里的当前用户，别处读 getSelf() 才能拿到新号码
+			if (auto self = ContextHolder::instance()->getSelf()) {
+				self->phoneNumber = phone;
+			}
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::Message_type::modify_successfully);
+		});
 }
 
 void PersonallnfoPage::resizeEvent(QResizeEvent* event)
@@ -145,10 +178,24 @@ void PersonallnfoPage::on_avatar_clicked() {
 	if(!user||m_avatarChoose==nullptr)return;
 	connect(m_avatarChoose, &AvatarChoose::sig_avatar_affirm,this,
 		[this,user](QPixmap& pix) {
-				setAvatar(pix);
 				QBuffer buffer;
 				if(!pix.save(&buffer, "jpg"))return;
-				UserService::instance()->modify_avatar(user->id,buffer.data());
+				// QPixmap 只留在 GUI 线程：后台任务只拿编码后的字节
+				const QByteArray data = buffer.data();
+				const qint32 userId = user->id;
+				AsyncDb::run(this,
+					[userId, data]() -> AsyncWriteResult {
+						return UserService::instance()->modify_avatar(userId, data)
+							? AsyncWriteResult{ true, {} } : AsyncWriteResult{ false, {} };
+					},
+					[this, pix](const AsyncWriteResult& result) {
+						if (!result.ok) {
+							NotifyTipManager::instance()->addNotifyTip(
+								NotifyTipBox::Message_type::modify_failure);
+							return;
+						}
+						setAvatar(pix);
+					});
 		});
 	Coating::instance()->popup(m_avatarChoose);
 	

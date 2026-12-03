@@ -8,6 +8,7 @@
 #include "Module/Home/HelpCenter/HelpCenter.h"
 #include "Personallnfo/PersonallnfoPage.h"
 #include "Common/Utils/StringUtils.h"
+#include "Common/Utils/AsyncDbTask.hpp"
 #include "Service/MenuService.h"
 #include "Common/Utils/Utils.h"
 #include "MainWindow.h"
@@ -113,7 +114,14 @@ void HomePage::initNavigation()
 {
 	// 只接这一条信号：点击左侧菜单 / 程序内激活导航，都从这里进页面切换
 	connect(ui->NavBar, &Navigation::routeChanged, this, &HomePage::slot_route_changed);
-	ui->NavBar->setRouterVo(MenuService::instance()->GetRouters());
+	// 路由按当前账号过滤，查询放后台；结果回 GUI 线程后再填充左侧导航
+	AsyncDb::query<QList<std::shared_ptr<RouterVo>>>(this,
+		[]() { return MenuService::instance()->GetRouters(); },
+		[this](const AsyncQueryResult<QList<std::shared_ptr<RouterVo>>>& result) {
+			if (result.ok) {
+				ui->NavBar->setRouterVo(result.value);
+			}
+		});
 }
 
 void HomePage::AvatarChanged()

@@ -15,6 +15,12 @@
 
 namespace {
 
+// 菜单树展示用的两项数据：可读范围 + 全部菜单，一次查询取回避免中间状态
+struct MenuTreeData {
+	QList<std::shared_ptr<Menu>> allowed;
+	QList<std::shared_ptr<Menu>> all;
+};
+
 // 递归收集整棵树的勾选项（改 TreeView 后勾选项可能在任意深度）
 void collectCheckedIds(const QStandardItem* item, QSet<quint32>& ids)
 {
@@ -90,42 +96,53 @@ void RoleAddDlg::rebuildMenuList()
 	// 可读范围统一由 MenuDao::GetAssignableMenuList 判定：admin / teacher 全勾，
 	// common 只勾 perms != admin；下拉框一切换，这里立刻按新标识重算整棵树。
 	const QString key = PermissionCombo::currentKey(ui->keyBox);
-	QSet<quint32> readable;
-	for (const auto& allowed : MenuService::instance()->GetAssignableMenuList(key)) {
-		if (allowed) {
-			readable.insert(allowed->function_id);
-		}
-	}
-	const auto menus = MenuService::instance()->GetAllMenus();
-	QHash<quint32, QStandardItem*> items;
-	for (const auto& menu : menus) {
-		if (!menu) {
-			continue;
-		}
-		const bool viewable = readable.contains(menu->function_id);
-		auto* item = new QStandardItem(menu->function_name);
-		// 不可查看的菜单显示为未勾选且禁用，避免误点后界面与真实权限矛盾
-		item->setFlags(viewable ? (Qt::ItemIsEnabled | Qt::ItemIsUserCheckable)
-			: Qt::ItemIsUserCheckable);
-		item->setCheckState(viewable ? Qt::Checked : Qt::Unchecked);
-		item->setData(menu->function_id, Qt::UserRole);
-		items.insert(menu->function_id, item);
-	}
+	const quint64 token = m_menuSerial.next();
+	AsyncDb::query<MenuTreeData>(this,
+		[key]() {
+			auto* service = MenuService::instance();
+			return MenuTreeData{ service->GetAssignableMenuList(key), service->GetAllMenus() };
+		},
+		[this, token](const AsyncQueryResult<MenuTreeData>& result) {
+			if (!m_menuSerial.isCurrent(token) || !result.ok) {
+				return;
+			}
+			QSet<quint32> readable;
+			for (const auto& allowed : result.value.allowed) {
+				if (allowed) {
+					readable.insert(allowed->function_id);
+				}
+			}
+			const auto& menus = result.value.all;
+			QHash<quint32, QStandardItem*> items;
+			for (const auto& menu : menus) {
+				if (!menu) {
+					continue;
+				}
+				const bool viewable = readable.contains(menu->function_id);
+				auto* item = new QStandardItem(menu->function_name);
+				// 不可查看的菜单显示为未勾选且禁用，避免误点后界面与真实权限矛盾
+				item->setFlags(viewable ? (Qt::ItemIsEnabled | Qt::ItemIsUserCheckable)
+					: Qt::ItemIsUserCheckable);
+				item->setCheckState(viewable ? Qt::Checked : Qt::Unchecked);
+				item->setData(menu->function_id, Qt::UserRole);
+				items.insert(menu->function_id, item);
+			}
 
-	// 按 parent_id 拼成完整菜单树（admin 菜单也显示，只是未勾选）
-	for (const auto& menu : menus) {
-		if (!menu) {
-			continue;
-		}
-		QStandardItem* item = items.value(menu->function_id);
-		QStandardItem* parent = menu->parent_id == 0 ? nullptr : items.value(menu->parent_id);
-		if (parent && parent != item) {
-			parent->appendRow(item);
-		} else {
-			m_menuModel->appendRow(item);
-		}
-	}
-	ui->menuTreeView->expandAll();
+			// 按 parent_id 拼成完整菜单树（admin 菜单也显示，只是未勾选）
+			for (const auto& menu : menus) {
+				if (!menu) {
+					continue;
+				}
+				QStandardItem* item = items.value(menu->function_id);
+				QStandardItem* parent = menu->parent_id == 0 ? nullptr : items.value(menu->parent_id);
+				if (parent && parent != item) {
+					parent->appendRow(item);
+				} else {
+					m_menuModel->appendRow(item);
+				}
+			}
+			ui->menuTreeView->expandAll();
+		});
 }
 
 void RoleAddDlg::onKeyChanged(const QString&)
@@ -143,14 +160,26 @@ void RoleAddDlg::setRole(const std::shared_ptr<Role>& role)
 	// 这里从 Service 取全表 count，不受页面上搜索/状态筛选影响；用户仍可手动改。
 	// role_sort 是 quint8、界面 spinBox 上限也是 255，超了就夹到 255。
 	if (m_isCreate) {
-		qint64 nextSort = RoleService::instance()->search_roles_count() + 1;
-		if (nextSort < 1) {
-			nextSort = 1;
-		}
-		if (nextSort > 255) {
-			nextSort = 255;
-		}
-		m_role->role_sort = static_cast<quint8>(nextSort);
+		// 默认排序取全表角色数 +1，查询放后台；复用弹窗切态时旧结果直接丢弃
+		const quint64 token = m_sortSerial.next();
+		const auto expectedRole = m_role;
+		AsyncDb::query<qint64>(this,
+			[]() { return RoleService::instance()->search_roles_count(); },
+			[this, token, expectedRole](const AsyncQueryResult<qint64>& result) {
+				if (!m_sortSerial.isCurrent(token) || !result.ok
+					|| !m_isCreate || m_role != expectedRole) {
+					return;
+				}
+				qint64 nextSort = result.value + 1;
+				if (nextSort < 1) {
+					nextSort = 1;
+				}
+				if (nextSort > 255) {
+					nextSort = 255;
+				}
+				expectedRole->role_sort = static_cast<quint8>(nextSort);
+				ui->sortSpin->setValue(static_cast<int>(nextSort));
+			});
 	}
 
 	// 系统角色（超管 / 教职员工）：改了名称或标识就会和用户表 remark、role_user 对不上
@@ -227,10 +256,8 @@ void RoleAddDlg::on_define_clicked()
 
 	// 超管写操作统一警告确认：新增/修改角色以及随之保存的菜单授权一起确认。
 	// 点确定立即关弹窗，两表写入在后台线程完成，结果回主线程处理。
-	ContextHolder::confirmSuperAdminWriteAsync(wasCreate
-		? QStringLiteral("新增角色") : QStringLiteral("修改角色（含菜单权限）"),
-		this,
-		[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由 RoleManagement 复用
+	ContextHolder::confirmSuperAdminWriteAsync(wasCreate? QStringLiteral("新增角色") : QStringLiteral("修改角色（含菜单权限）"),
+		this,[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由 RoleManagement 复用
 		[role, wasCreate, checkedIds]() -> AsyncWriteResult {
 			auto* service = RoleService::instance();
 			if (wasCreate) {
@@ -245,12 +272,10 @@ void RoleAddDlg::on_define_clicked()
 				}
 			}
 			else {
-				if (!service->updateRole(role)) {
+				// 修改态：role 表 + role_menu 覆盖写在同一事务里完成，
+				// 任一步失败都会回滚，避免出现「角色改了但授权没改」的半成品
+				if (!service->updateRole(role, checkedIds)) {
 					return { false, QStringLiteral("保存失败，请检查权限或数据库连接") };
-				}
-				// 修改态才需要单独覆盖写 role_menu（新增时已在同一事务里写完）
-				if (!service->setRoleMenus(role->role_id, checkedIds)) {
-					return { false, QStringLiteral("菜单授权保存失败") };
 				}
 			}
 			return { true, wasCreate ? QStringLiteral("新增角色成功") : QStringLiteral("修改角色成功") };

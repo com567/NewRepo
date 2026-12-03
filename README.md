@@ -33,7 +33,7 @@
 | 设计模式 | CRTP 单例（`Singleton<T>`）、分层 Service/Dao、Qt 信号槽、Model/View + 自定义委托 |
 | 会话与权限 | `ContextHolder` 全局单例，普通用户在管理模块只读、导航菜单也按角色过滤，超管才可写并可看全部菜单 |
 
-**主要功能**：登录 / 注册 / 找回密码（含用户名敏感词校验）、由数据库菜单表驱动的动态左侧导航与面包屑、用户管理（分页 / 组合查询 / 排序 / 新增 / 批量停用 / 编辑）、角色管理（分页 / 新增 / 编辑 / 停用）、菜单管理（树形查询 / 增删改）、充值模拟支付、个人中心（资料 / 头像裁剪）、帮助中心。
+**主要功能**：登录 / 注册 / 找回密码（含用户名敏感词校验）、由数据库菜单表驱动的动态左侧导航与面包屑、用户管理（分页 / 组合查询 / 排序 / 新增 / 批量停用 / 编辑）、角色管理（分页 / 新增 / 编辑 / 停用 / 分配用户）、菜单管理（树形查询 / 增删改）、充值模拟支付、个人中心（资料 / 头像裁剪）、帮助中心。
 
 ---
 
@@ -229,7 +229,8 @@ HdyStudentManager/
 │   ├── UserDao.h/.cpp
 │   ├── MenuDao.h/.cpp
 │   ├── RoleDao.h/.cpp          # 角色表 SQL（反引号表名，手写参数化 SQL）
-│   └── RoleMenuDao.h/.cpp      # role_menu 关联表；新增角色时与 role 表同事务写入
+│   ├── RoleMenuDao.h/.cpp      # role_menu 关联表；新增角色时与 role 表同事务写入
+│   └── RoleUserDao.h/.cpp      # role_user 关联表；分配角色时与 user.remark 同事务写入
 │
 ├── Service/                    # ④ 服务层（业务校验 + 权限兜底）
 │   ├── UserService.h/.cpp
@@ -289,6 +290,7 @@ HdyStudentManager/
 | 类 | 基类 | 文件 | 职责 |
 | --- | --- | --- | --- |
 | `ContextHolder` | `Singleton<ContextHolder>` | `ContextHolder.*` | 唯一状态 `shared_ptr<User> m_user`；统一提供 `superAdminRole / isSuperAdminRole / isLoggedIn / isSuperAdmin / isSelf / selfId / requireSuperAdmin / confirmSuperAdminWrite / confirmSuperAdminWriteAsync`，`getSelf()` 仅在读写具体字段时用。`confirmSuperAdminWriteAsync(action, context, onAccepted, job, done)` 用 `MsgBox::Warning` 做统一警告确认：点确定立即 `onAccepted`（关原弹窗），`job` 丢线程池写库，`done` 回 GUI 线程弹结果；取消不执行 |
+| `AsyncDbTask.hpp` | header-only 工具 | `Common/Utils/AsyncDbTask.hpp` | 全项目所有数据库操作的唯一异步入口：`AsyncDb::run`（写）、`AsyncDb::query<T>`（读）、`AsyncDb::Serial`（请求代次）。job 在 `QThreadPool` 跑，结果用 `Qt::QueuedConnection` 投回 context 所在线程；异常统一转结果，context 析构自动丢弃回调 |
 
 ### 5.3 服务层与数据访问层
 
@@ -301,6 +303,7 @@ HdyStudentManager/
 | `MenuDao` | `Singleton<MenuDao>` | `Dao/MenuDao.*` | 菜单表全部 SQL、`NextFreeId` 分配 ID |
 | `RoleDao` | `Singleton<RoleDao>` | `Dao/RoleDao.*` | 角色表 SQL；表名 `` `role` `` 是 MySQL 关键字，手写参数化 SQL（不走 `SqlBuilder`）。`role_menu` 接口保留为兼容委托 |
 | `RoleMenuDao` | `Singleton<RoleMenuDao>` | `Dao/RoleMenuDao.*` | `role_menu` 关联表；`insertRoleWithMenus()` 在同一事务内写 `role` + `role_menu`，`replacePairs()` 覆盖写授权 |
+| `RoleUserDao` | `Singleton<RoleUserDao>` | `Dao/RoleUserDao.*` | `role_user` 关联表；`assignUsersToRole()` 只接收 toAdd / toRemove 差异集合，在同一事务内更新 `role_user` 与 `Taoist_temple_user.remark`，写入前先删用户旧绑定保证单角色；两集合都空时不发 SQL |
 | `getConnection()` | 自由函数 | `Dao/SqlConnection.hpp` | 创建/复用 `QMYSQL` 连接，各 Dao 方法默认实参 |
 | `orm::mysql::user::from` / `menu::from` / `role::from` | 自由函数 | `Dao/DatabaseMap.*` | `QSqlQuery` 行 → `User` / `Menu` / `Role`（性别中文 ↔ qint8、`DATE` → `yyyy-MM-dd` 等转换） |
 | `SqlConditions<Derived>` / `SqlSelectBuilder` / `SqlUpdateBuilder` / `SqlDeleteBuilder` / `SqlInsertBuilder` | CRTP 基类 | `Dao/SqlBuilder.hpp` | 参数化 SQL 构建：`whereEq / whereLike / whereLikeAny / whereBetween / orderBy / limit / offset / count()`，标识符白名单校验 |
@@ -465,8 +468,34 @@ RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDel
    → RoleService::insertRole 按 role_key + perms 过滤 menu_ids
    → RoleMenuDao::insertRoleWithMenus：事务内 RoleDao::insert_role（回填自增 id）
      + RoleMenu::fromIds() 批量 INSERT role_menu
-修改 → requireSuperAdmin → RoleAddDlg::setRole(角色) → confirmSuperAdminWriteAsync → 线程池 RoleService::updateRole → RoleDao::update_role
+修改 → requireSuperAdmin → RoleAddDlg::setRole(角色) → confirmSuperAdminWriteAsync
+   → 点确定立即 close()；checkedMenuIds() 先在 UI 线程取好，job 丢线程池
+   → RoleService::updateRole(role, menuIds) 按「修改后的 role_key」过滤勾选
+   → RoleMenuDao::updateRoleWithMenus 同一事务：RoleDao::update_role + 覆盖写 role_menu
    → 角色名与权限标识唯一性校验、系统角色（admin / teacher）只读保护
+删除（单条/批量）→ requireSuperAdmin → confirmSuperAdminWriteAsync
+   → 点确定后警告框立刻收起；批量模式同时退出，防止重复提交
+   → 后台线程 RoleService::deleteRoleById → RoleMenuDao::deleteRoleWithMenus
+     同一事务：role.user_state=0（伪删除）+ DELETE role_menu 全部授权对
+   → 任一步失败全回滚，不会留下「角色停用了但授权还在」的脏数据
+   → done 回 GUI 线程弹成功/失败通知并刷新列表，期间界面保持可交互
+分配（操作列第 0 个按钮，图标已是 assign_roles.svg）
+   → openAssignDlg(role) → requireSuperAdmin → AssignRole::setRole(role)
+   → 一次后台查询取「全部用户」+「该角色已绑定的用户」，GUI 线程填 QTableView：
+     勾选 = 已拥有该角色；未勾选 = 没有
+   → 弹窗用 m_initialChecked 存打开时的勾选快照：确定时当前勾选与快照做差，
+     toAdd = 新增勾选、toRemove = 取消勾选；两者都空则直接返回，
+     不弹确认框、不开事务、不发任何 SQL（"没改就不写库"）
+   → 有变化才 confirmSuperAdminWriteAsync（超管确认后 close()），勾选项先在 UI 线程收集好
+   → RoleService::assignUsersToRole(role, toAdd, toRemove)：
+     按 role_key 映射 remark（admin→超级管理员 / teacher→教职员工 / 自定义→角色名），
+     并禁止超管取消自己的 admin（否则系统再无超管）
+   → RoleUserDao::assignUsersToRole 同一事务，只处理变化的用户：
+     toAdd 先删其所有旧绑定再插新绑定（单角色）并同步改 user.remark；
+     toRemove 删绑定并清空 remark（回落普通用户）；未变化的用户一行都不碰
+   → 任一步失败整事务回滚；done 回 GUI 线程弹通知并 emit sig_saved()
+   → 注意：写权限只认 remark，只改 role_user 不给任何实际权限，所以两个表必须一起改
+   → 批量逐条捕获异常：系统角色不可删只记一条错误，其余角色继续删除
 可读列表（QTreeView 菜单树）→ 下拉框当前 data → MenuService::GetAssignableMenuList(roleKey)
    → common 读 perms != admin 的 10 项；admin / teacher 读全部 15 项
    → 全部菜单都显示（含 admin 菜单），QStandardItemModel 按 parent_id 拼树，
@@ -502,14 +531,23 @@ RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDel
 UserManagement 操作列 ButtonDelegate::clicked(index, 2)
  → ContextHolder::requireSuperAdmin("删除用户")   ← UI 闸门，非超管弹 MsgBox 提醒并返回 false
  → MsgBox 确认 → Ok_clicked 回调内 isSuperAdmin() 二次兜底
- → UserService::delete_user_by_id(id)            ← Service 再校验 isSuperAdmin()
- → UserDao::delete_user_by_id(id)
- → UPDATE Taoist_temple_user SET user_state = 0 WHERE id = ?   ← 伪删除，整行保留
+ → AsyncDb::run(this, job, done)                  ← 写库丢 QThreadPool，界面不卡
+   → UserService::delete_user_by_id(id)          ← Service 再校验 isSuperAdmin()
+   → UserDao::delete_user_by_id(id)
+   → UPDATE Taoist_temple_user SET user_state = 0 WHERE id = ?   ← 伪删除，整行保留
+   ← done 回 GUI 线程弹通知 + on_searchBtn_clicked() 触发新一轮异步查询
 ```
 
-`MenuMgrPage` 的增 / 改 / 删、`UserManagement` 的新增 / 修改 / 删除 / 批量删除、`RoleManagement` 的增删改走同一套「**UI 闸门 + 业务层静默拒绝**」双保险。超管的所有写操作在真正落库前还要过 `MsgBox::Warning` 警告确认（删除类原本就有），取消则不执行；新增/修改这类慢操作走 `ContextHolder::confirmSuperAdminWriteAsync()`：点确定立即关掉原弹窗，写库交给 `QThreadPool`，期间界面照常操作，完成后用 `Qt::QueuedConnection` 把结果投回 GUI 线程再弹通知、刷新页面。删除/批量删除仍是同步确认。`UserAddDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
+`MenuMgrPage` 的增 / 改 / 删、`UserManagement` 的新增 / 修改 / 删除 / 批量删除、`RoleManagement` 的增删改走同一套「**UI 闸门 + 业务层静默拒绝**」双保险。超管的所有写操作在真正落库前还要过 `MsgBox::Warning` 警告确认，取消则不执行；管理端写操作走 `ContextHolder::confirmSuperAdminWriteAsync()`：点确定立即关掉原弹窗，写库交给 `QThreadPool`，期间界面照常操作，完成后用 `Qt::QueuedConnection` 把结果投回 GUI 线程再弹通知、刷新页面。角色批量删除在后台逐条捕获异常，内置系统角色不可删不影响其余角色。`UserAddDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
 
-> 线程约束：`QSqlDatabase` 只能在创建它的线程使用，`getConnection()` 现在按线程 id 生成连接名，后台任务自带独立连接；`job` 里禁止碰 QWidget / QStandardItemModel，菜单树勾选集合必须在 UI 线程先取好再传进去。
+**所有数据库操作（读 + 写）统一走 `Common/Utils/AsyncDbTask.hpp`：**
+
+- **写**：`AsyncDb::run(context, job, done)` —— 覆盖管理端增删改、登录页注册/找回密码、`PersonallnfoPage` 的昵称/性别/生日/手机号/头像修改。个人资料这类账号自身流程不走超管闸门，但也一样丢线程池。
+- **读**：`AsyncDb::query<T>(context, job, done)` —— 覆盖登录查用户、找回密码查用户、用户/角色分页的 count 与 page、菜单全量树 + 筛选结果、角色弹窗的可读菜单 + 全部菜单 + 角色数、首页路由 `GetRouters()`。返回 `AsyncQueryResult<T>{ok, value, message}`，只有 `done` 回到 GUI 线程后才构造 `QStandardItem` / 填 model / `setRouterVo`。
+- **请求代次**：`AsyncDb::Serial` —— 搜索框连打、快速翻页、权限下拉连切会发多个异步查询，每个 `done` 先比对 token，只接受最后一次结果，防止慢查询回包覆盖新数据。
+- **生命周期**：`context` 一律传发起操作的页面/弹窗 `this`，对象析构后 Qt 丢弃尚未投递的回调；`job` 里只碰 Service / Dao / 实体，禁止碰 QWidget / QStandardItemModel，查询条件与菜单树勾选集合都在 UI 线程按值取好再传进去。
+
+> 线程约束：`QSqlDatabase` 只能在创建它的线程使用，`getConnection()` 按线程 id 生成连接名，后台任务自带独立连接；`getConnection()` 同线程内复用已打开连接。
 
 > 例外：`register_user` / `modify_password` 在登录页（未登录）调用，`modify_xxx` / `unsubscribe_self` 只允许改当前登录用户本人，`PersonallnfoPage` 改自己资料属账号自身流程 —— 这些都**不加**超管闸门。
 
@@ -525,12 +563,12 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 | `ButtonDelegate::clicked(index, idx)` | `UserManagement`、`MenuMgrPage`（0/1/2 = 新增/修改/删除） |
 | `PagingDevice::pageChanged(int)` | `UserManagement::loadPage` |
 | `MsgBox::Ok_clicked()` | 单条/批量删除确认回调 + `ContextHolder::confirmSuperAdminWrite(Async)` 的超管写操作确认；`ContextHolder::requireSuperAdmin` 的权限提示框**刻意不接** |
-| `AsyncDb::run` → `QMetaObject::invokeMethod(context, ..., Qt::QueuedConnection)` | 后台写库结果回 GUI 线程：`done` 里弹通知 / `emit sig_saved()`；context 析构时未投递回调自动丢弃 |
+| `AsyncDb::run` / `AsyncDb::query<T>` → `QMetaObject::invokeMethod(context, ..., Qt::QueuedConnection)` | 后台读库/写库结果回 GUI 线程：`done` 里填 model / 弹通知 / `emit sig_saved()`；context 析构时未投递回调自动丢弃 |
 | `UserAddDlg::sig_saved()` | `UserManagement::on_Renovate_clicked`（新增/修改共用，首次创建弹窗时连一次） |
 | `RoleAddDlg::sig_saved()` | `RoleManagement::on_Renovate_clicked`（同上） |
 | `MenuAddDlg::sig_saved()` | `MenuMgrPage::on_Renovate_clicked`（新增/新增子菜单/修改三条入口共用） |
 | `PayDlg::finished()` | `Replenishing::clearSelection` |
-| `AvatarChoose::sig_avatar_affirm(QPixmap&)` | `PersonallnfoPage` → `UserService::modify_avatar` |
+| `AvatarChoose::sig_avatar_affirm(QPixmap&)` | `PersonallnfoPage` → `AsyncDb::run` → `UserService::modify_avatar`（后台写库，成功后 GUI 线程 setAvatar） |
 | `AvatarChooseBox::pixmapChanged(QPixmap)` | `AvatarChoose` 预览 |
 | `PersonallnfoPage::sig_avatar_update(QPixmap)` | `HomePage` 更新右上角头像 |
 | `NotifyTipBox::disappeared(self)` | `NotifyTipManager` → `removeOne + deleteLater` |
@@ -554,7 +592,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 
 ### 6.5 单例清单
 
-继承 `Singleton<T>` 的 10 个类：`ContextHolder`、`UserDao`、`MenuDao`、`RoleDao`、`RoleMenuDao`、`UserService`、`MenuService`、`RoleService`、`Coating`、`NotifyTipManager`。
+继承 `Singleton<T>` 的 11 个类：`ContextHolder`、`UserDao`、`MenuDao`、`RoleDao`、`RoleMenuDao`、`RoleUserDao`、`UserService`、`MenuService`、`RoleService`、`Coating`、`NotifyTipManager`。
 `Config::instance()` 是另一套实现（返回新的 `unique_ptr`，每次新建）；`UserService` 用 `shared_ptr<UserDao>` 接管单例裸指针，因两者同为单例、进程内不析构，目前不会触发 delete，但属于口径不一致的隐患。
 
 ---
@@ -572,7 +610,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 - **用户名敏感词**：`Common/Base/SensitiveWords.hpp` 是内存词库（header-only，函数内静态容器，全 TU 共享一份），检测时先去掉空白/常见分隔符并转小写，挡住「毛 泽-东」这类拆分绕过。内置表 43 词，分三组：中国近现代领导人/历史人物、新中国当代领导人（习近平、李克强、温家宝等）、其他知名国家领导人（特朗普/川普、高市早苗、马克龙、普京等）。四个写入口都校验：登录页 `register_user`（传入的是昵称）、管理端 `insertUser`（账号和昵称都查）、`updateUser`（改昵称）、`modify_nickName`（个人资料改昵称）；登录页另在 `LoginPage` 提示命中的具体词。词库可运行时 `add/remove/reset`，进程退出即恢复内置表。
 - **角色表名**：`role` 是 MySQL 8 关键字，所有 SQL 写成 `` `role` ``（带反引号）。`SqlBuilder::validIdentifier()` 只允许 `[A-Za-z0-9_]`，会拒绝带反引号的表名，所以 `RoleDao` 手写成参数化 SQL：表/列名写死在代码里，值一律走 `?` 占位符。表名集中在 `Dao/RoleDao.h` 的 `kRoleTableName`，换库表名只改这一处。
 - **新增角色 = 两表一事务**：勾选的菜单 ID 先填进 `Role::menu_ids`（非数据库字段），`RoleService::insertRole()` 按 `role_key` + `perms` 过滤后交给 `RoleMenuDao::insertRoleWithMenus()`，后者在同一个 `QSqlDatabase` 事务内先 `RoleDao::insert_role()` 回填自增 id，再批量 `INSERT role_menu (role_id, menu_id)`；任一步失败 `rollback()`。修改态的授权覆盖写走 `RoleMenuDao::replacePairs()`，同样自带事务。Dao 方法都接受显式 `con`，整条链路不能中途重新 `getConnection()`，否则事务会断在不同连接上。
-- **系统角色保护**：`超级管理员 / admin` 与 `教职员工 / teacher` 不允许删除、停用，也不允许改名称与权限标识，否则用户表 `remark` 或 `role_user` 会失去对应角色、整套权限判定悬空。teacher 角色由超管在角色管理里新增，新增后即受同样保护。保护在 `RoleService` 业务层，UI 只是把控件置灰。
+- **系统角色保护**：`超级管理员 / admin` 与 `教职员工 / teacher` 不允许删除、停用，也不允许改名称与权限标识，否则用户表 `remark` 或 `role_user` 会失去对应角色、整套权限判定悬空。teacher 角色由超管在角色管理里新增，新增后即受同样保护。保护在 `RoleService` 业务层，UI 只是把控件置灰。分配角色时也禁止取消当前登录超管自己的 admin，避免把所有超管踢出去后系统无人可管。
 - **测试 DAO**：显式传 `QSQLITE :memory:` 连接，默认实参 `getConnection()` 不会被求值，不会连远程 MySQL。SQLite 也认反引号，角色 DAO 的 SQL 可以直接在内存库里跑通。
 - **改 `.h` 会触发全量重编**（`OBJECT_DEPENDS`），尽量别往窗口类头文件里加私有成员；能从 `ui` 取的指针就别存成员。
 

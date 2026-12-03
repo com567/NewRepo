@@ -1,5 +1,6 @@
 #include "RoleManagement.h"
 #include "AddRole/RoleAddDlg.h"
+#include "AddRole/AssignRole/AssignRole.h"
 #include "ContextHolder.h"
 #include "Domain/Entity/Role.hpp"
 #include "Service/RoleService.h"
@@ -7,7 +8,6 @@
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
-#include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Utils/Coating.h"
 
 #include <QStyledItemDelegate>
@@ -129,7 +129,7 @@ RoleManagement::RoleManagement(QWidget* parent)
 	mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255) });
 
 	auto button = new ButtonDelegate(ui->RoleView);
-	button->addData(QPixmap(":/Resources/add.svg"), "新增");
+	button->addData(QPixmap(":/Resources/assign_roles.svg"), "分配");
 	button->addData(QPixmap(":/Resources/update.svg"), "修改");
 	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
 
@@ -141,7 +141,8 @@ RoleManagement::RoleManagement(QWidget* parent)
 			auto role = index.data(Qt::UserRole).value<std::shared_ptr<Role>>();
 
 			if (buttonIndex == 0) {
-				on_Add_clicked();
+				// 操作列第 0 个按钮已是「分配」；顶部 Add 仍走 on_Add_clicked() 新增角色
+				openAssignDlg(role);
 			}
 			else if (buttonIndex == 1) {
 				//修改角色：弹编辑框，保存成功后刷新列表
@@ -157,38 +158,24 @@ RoleManagement::RoleManagement(QWidget* parent)
 				if (!ContextHolder::requireSuperAdmin(QStringLiteral("删除角色"))) {
 					return;
 				}
-				auto box = m_delMsgBox();
-				box->setText(QStringLiteral("确定要停用角色「%1」吗？").arg(role->role_name));
-				// 复用的 MsgBox 每次 popup 前先断开旧连接，否则 Ok_clicked 槽会累积，
-				// 点第 N 次就会触发 N 个回调
-				QObject::disconnect(box.data(), nullptr, this, nullptr);
-				connect(box, &MsgBox::Ok_clicked, this, [this, box, role] {
-					if (!ContextHolder::isSuperAdmin()) {
-						return;   // 业务层兜底前的静默拒绝，不叠弹窗
-					}
-					bool ok = false;
-					QString error;
-					try {
-						ok = RoleService::instance()->deleteRoleById(role->role_id);
-					}
-					catch (const std::exception& e) {
-						error = QString::fromUtf8(e.what());
-					}
-					box->hide();
-					if (!error.isEmpty()) {
-						NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, error);
-					}
-					else if (ok) {
+				const qint32 roleId = role->role_id;
+				// 统一警告确认：点确定后警告框立刻收起，删除在后台线程执行，
+				// 结果回主线程弹通知并刷新列表，期间界面保持可交互
+				ContextHolder::confirmSuperAdminWriteAsync(
+					QStringLiteral("停用角色「%1」").arg(role->role_name),
+					this, nullptr,
+					[roleId]() -> AsyncWriteResult {
+						if (RoleService::instance()->deleteRoleById(roleId)) {
+							return { true, QStringLiteral("删除成功") };
+						}
+						return { false, QStringLiteral("删除失败") };
+					},
+					[this](const AsyncWriteResult& result) {
 						NotifyTipManager::instance()->addNotifyTip(
-							NotifyTipBox::IconType::Success, QStringLiteral("删除成功"));
-					}
-					else {
-						NotifyTipManager::instance()->addNotifyTip(
-							NotifyTipBox::IconType::Error, QStringLiteral("删除失败"));
-					}
-					on_searchBtn_clicked();
+							result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+							result.message);
+						on_searchBtn_clicked();
 					});
-				Coating::instance()->popup(box.data());
 			}
 		});
 
@@ -242,11 +229,8 @@ RoleManagement::~RoleManagement()
 	if (m_addDlg) {
 		delete m_addDlg.data();
 	}
-	if (m_msgBox) {
-		delete m_msgBox.data();
-	}
-	if (m_batchDeleteMsgBox) {
-		delete m_batchDeleteMsgBox.data();
+	if (m_assignDlg) {
+		delete m_assignDlg.data();
 	}
 	delete ui;
 }
@@ -291,11 +275,6 @@ void RoleManagement::on_searchBtn_clicked()
 
 void RoleManagement::reload()
 {
-	auto* service = RoleService::instance();
-	if (!service) {
-		return;
-	}
-
 	m_keyword = ui->searchbox->text().trimmed();
 	m_state.clear();
 	m_roleName.clear();
@@ -313,32 +292,75 @@ void RoleManagement::reload()
 		break;
 	}
 
-	//条件变了旧页缓存全部作废；总条数只查一次，翻页不再查
+	//条件变了旧页缓存全部作废；总条数和当前页都在后台线程查
 	m_pageCache.clear();
-	m_pager->setTotalCount(service->search_roles_count(m_keyword, m_state, m_roleName));
-	loadPage(m_pager->currentPage());
+	const quint64 token = m_querySerial.next();
+	AsyncDb::query<qint64>(this,
+		[keyword = m_keyword, state = m_state, roleName = m_roleName]() {
+			return RoleService::instance()->search_roles_count(keyword, state, roleName);
+		},
+		[this, token](const AsyncQueryResult<qint64>& result) {
+			if (!m_querySerial.isCurrent(token)) {
+				return;
+			}
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(
+					NotifyTipBox::IconType::Error, "查询角色失败");
+				return;
+			}
+			m_pager->setTotalCount(result.value);
+			requestPage(m_pager->currentPage(), token);
+		});
 }
 
 void RoleManagement::loadPage(int page)
 {
-	auto* service = RoleService::instance();
-	if (!service) {
+	// 分页器点页触发：开一个新代次，旧查询的结果会被丢弃
+	requestPage(page, m_querySerial.next());
+}
+
+void RoleManagement::requestPage(int page, quint64 token)
+{
+	auto fill = [this](const QList<std::shared_ptr<Role>>& roles) {
+		if (m_model->rowCount() > 0) {
+			m_model->removeRows(0, m_model->rowCount());
+		}
+		for (const auto& role : roles) {
+			if (role) {
+				m_model->appendRow(GetRoleItem(role));
+			}
+		}
+		setBatchSelectMode(m_batchSelectMode);
+	};
+
+	auto it = m_pageCache.constFind(page);
+	if (it != m_pageCache.constEnd()) {
+		fill(it.value());
 		return;
 	}
 
-	auto it = m_pageCache.constFind(page);
-	if (it == m_pageCache.constEnd()) {
-		it = m_pageCache.insert(page,
-			service->search_roles_page(page, kPageSize, m_keyword, m_state, m_roleName, m_descending));
-	}
-
-	if (m_model->rowCount() > 0) {
-		m_model->removeRows(0, m_model->rowCount());
-	}
-	for (const auto& role : it.value()) {
-		m_model->appendRow(GetRoleItem(role));
-	}
-	setBatchSelectMode(m_batchSelectMode);
+	// job 在线程池跑，查询条件按值捕获，不能读 this 上的 UI 状态
+	const auto keyword = m_keyword;
+	const auto state = m_state;
+	const auto roleName = m_roleName;
+	const bool descending = m_descending;
+	AsyncDb::query<QList<std::shared_ptr<Role>>>(this,
+		[page, keyword, state, roleName, descending]() {
+			return RoleService::instance()->search_roles_page(
+				page, kPageSize, keyword, state, roleName, descending);
+		},
+		[this, token, page, fill](const AsyncQueryResult<QList<std::shared_ptr<Role>>>& result) {
+			if (!m_querySerial.isCurrent(token)) {
+				return;
+			}
+			if (!result.ok) {
+				NotifyTipManager::instance()->addNotifyTip(
+					NotifyTipBox::IconType::Error, "查询角色失败");
+				return;
+			}
+			auto cached = m_pageCache.insert(page, result.value);
+			fill(cached.value());
+		});
 }
 
 void RoleManagement::existingRoleKeys(QSet<QString>& names, QSet<QString>& keys) const
@@ -426,20 +448,30 @@ void RoleManagement::openEditDlg(const std::shared_ptr<Role>& role)
 	Coating::instance()->popup(m_addDlg.data());
 }
 
+void RoleManagement::openAssignDlg(const std::shared_ptr<Role>& role)
+{
+	if (!role) {
+		return;
+	}
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("分配角色"))) {
+		return;
+	}
+	if (!m_assignDlg) {
+		m_assignDlg = new AssignRole;
+		connect(m_assignDlg.data(), &AssignRole::sig_saved,
+			this, &RoleManagement::on_Renovate_clicked);
+	}
+	// setRole 会在后台查全部用户 + 当前角色已分配的用户，结果回来再勾选
+	m_assignDlg->setRole(role);
+	Coating::instance()->popup(m_assignDlg.data());
+}
+
 void RoleManagement::showEvent(QShowEvent* event)
 {
 	QWidget::showEvent(event);
 	// Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上
 	Coating::instance()->setViewPort(this);
 	on_searchBtn_clicked();   // 每次进入页面自动刷新
-}
-
-QPointer<MsgBox> RoleManagement::m_delMsgBox()
-{
-	if (!m_msgBox) {
-		m_msgBox = new MsgBox(MsgBox::Warning);
-	}
-	return m_msgBox;
 }
 
 void RoleManagement::setBatchSelectMode(bool enabled)
@@ -488,51 +520,39 @@ void RoleManagement::on_Confirm_clicked()
 		return;
 	}
 
-	if (m_batchDeleteMsgBox) {
-		m_batchDeleteMsgBox->deleteLater();
-	}
-	auto* box = new MsgBox(MsgBox::Warning);
-	box->setText(QStringLiteral("确定停用选中的 %1 个角色吗？").arg(selectedIds.size()));
-	m_batchDeleteMsgBox = box;
-
-	QObject::disconnect(box, nullptr, this, nullptr);
-	connect(box, &MsgBox::Ok_clicked, this, [this, box, selectedIds] {
-		if (!ContextHolder::isSuperAdmin()) {
-			return;
-		}
-
-		int deletedCount = 0;
-		QString error;
-		for (const qint32 id : selectedIds) {
-			try {
-				if (RoleService::instance()->deleteRoleById(id)) {
-					++deletedCount;
+	// 统一警告确认：点确定后先退出批量模式并收起警告框，再在后台线程逐个删除；
+	// 结果回主线程弹通知并刷新列表，期间界面保持可交互
+	ContextHolder::confirmSuperAdminWriteAsync(
+		QStringLiteral("停用选中的 %1 个角色").arg(selectedIds.size()),
+		this,
+		[this] { setBatchSelectMode(false); },   // 确定后立刻收起批量操作栏，防止重复提交
+		[selectedIds]() -> AsyncWriteResult {
+			int deletedCount = 0;
+			QString error;
+			for (const qint32 id : selectedIds) {
+				try {
+					if (RoleService::instance()->deleteRoleById(id)) {
+						++deletedCount;
+					}
+				}
+				catch (const std::exception& e) {
+					error = QString::fromUtf8(e.what());   // 例如「系统角色不能删除」
 				}
 			}
-			catch (const std::exception& e) {
-				error = QString::fromUtf8(e.what());   // 例如「内置超级管理员角色不能删除」
+
+			if (!error.isEmpty()) {
+				return { false, error };
 			}
-		}
-
-		m_batchDeleteMsgBox = nullptr;
-		box->deleteLater();
-		setBatchSelectMode(false);
-		on_searchBtn_clicked();
-
-		if (!error.isEmpty()) {
-			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Error, error);
-		}
-		else if (deletedCount == selectedIds.size()) {
+			if (deletedCount == selectedIds.size()) {
+				return { true, QStringLiteral("删除成功") };
+			}
+			return { false, QStringLiteral("部分删除失败，成功删除 %1/%2 个角色")
+				.arg(deletedCount).arg(selectedIds.size()) };
+		},
+		[this](const AsyncWriteResult& result) {
 			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Success, QStringLiteral("删除成功"));
-		}
-		else {
-			NotifyTipManager::instance()->addNotifyTip(
-				NotifyTipBox::IconType::Error,
-				QStringLiteral("部分删除失败，成功删除 %1/%2 个角色")
-					.arg(deletedCount).arg(selectedIds.size()));
-		}
-	});
-
-	Coating::instance()->popup(box);
+				result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+				result.message);
+			on_searchBtn_clicked();
+		});
 }

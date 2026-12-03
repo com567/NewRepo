@@ -9,6 +9,7 @@
  * 后台写库任务（QThreadPool）必须自带连接，不能复用 GUI 线程那条。
  * 同一个线程内复用已打开的连接，避免每次 addDatabase 同名都重建连接。
  */
+
 inline QSqlDatabase getConnection(const QString& con_name = "我是牢大")
 {
 	const QString name = con_name + QStringLiteral("@")

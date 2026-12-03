@@ -197,7 +197,11 @@ void NotifyTipBox::Update_animate(
 	m_animation = new QPropertyAnimation(effect, "opacity", this);
 	m_animation->setDuration(duration);                   // 每次闪烁周期（毫秒）
 	m_animation->setStartValue(startValue);
-	m_animation->setKeyValueAt((qreal)midPos, QVariant::fromValue(midValue)); // 中间透明度（越低越暗）
+	// midPos 必须落在 [0,1]：QVariantAnimation 会把非法步进（如 End_animate 传的 -1，
+	// 表示"不要中间帧"）当作 setValueAt(-1.0)，触发 invalid step 警告且动画卡住不 finished。
+	if (midPos >= 0.0 && midPos <= 1.0) {
+		m_animation->setKeyValueAt(midPos, QVariant::fromValue(midValue)); // 中间透明度（越低越暗）
+	}
 	m_animation->setEndValue(endValue);
 	m_animation->setEasingCurve(QEasingCurve::InOutSine);
 	m_animation->setLoopCount(loopCount);                    // 闪烁次数，-1 表示无限循环

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_MenuMgrPage.h"
+#include "Common/Utils/AsyncDbTask.hpp"
 #include <QWidget>
 #include <QList>
 #include <QPointer>
@@ -38,6 +39,8 @@ private:
 	QStandardItemModel* m_model{};
 	// 菜单是树形展示、没有分页器：另存一份全量菜单树在内存里，供上级菜单下拉和新增查重用
 	QList<std::shared_ptr<Menu>> m_allMenus;
+	// 搜索条件切换会连发多个异步查询，只接受最后一次的结果
+	AsyncDb::Serial m_querySerial;
 	// 新增 / 修改共用同一个弹窗实例（Coating 摘 parent 后手动释放）
 	QPointer<MenuAddDlg> m_addDlg{};
 	QPointer<MsgBox> m_msgBox{};

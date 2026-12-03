@@ -27,5 +27,6 @@
         <file>Resources/inverted_order.svg</file>
         <file>Resources/inverted_order_clik.svg</file>
         <file>Resources/check.svg</file>
+        <file>Resources/assign_roles.svg</file>
     </qresource>
 </RCC>

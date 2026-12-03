@@ -23,8 +23,9 @@
  * 职责边界：
  *  - RoleDao 只管 `role` 表；
  *  - 本类只管 role_menu 的 ID 对；
- *  - 新增角色需要同时改两张表，insertRoleWithMenus() 在同一事务里
- *    调 RoleDao::insert_role() + insertPairs()，要么全成要么全回滚。
+ *  - 新增 / 修改 / 删除角色都要同时改两张表，分别由
+ *    insertRoleWithMenus() / updateRoleWithMenus() / deleteRoleWithMenus()
+ *    在同一事务里完成，要么全成要么全回滚。
  *
  * 所有方法都接受显式 con：事务必须由调用方拿同一个 QSqlDatabase 贯穿到底，
  * 不能让内部再默认调 getConnection()（那会换连接，事务就断了）。
@@ -48,7 +49,10 @@ public:
 		const QSqlDatabase& con = getConnection());
 	bool insertPairs(const QList<RoleMenu>& pairs, const QSqlDatabase& con = getConnection());
 
-	// 覆盖式写入：事务内先 DELETE 旧授权，再插入新授权（修改角色用）。
+	// 删除某角色的全部授权对，不自己开事务：调用方负责事务边界。
+	bool deletePairsOfRole(qint32 roleId, const QSqlDatabase& con = getConnection());
+
+	// 覆盖式写入：事务内先 DELETE 旧授权，再插入新授权（单独改授权时用）。
 	bool replacePairs(qint32 roleId, const QList<qint32>& menuIds,
 		const QSqlDatabase& con = getConnection());
 
@@ -64,4 +68,25 @@ public:
 	 */
 	bool insertRoleWithMenus(const std::shared_ptr<Role>& role,
 		const QSqlDatabase& con = getConnection());
+
+	/*
+	 * 修改角色完整流程（同一事务）：
+	 *   1. RoleDao::update_role(role, con) 更新 `role` 表
+	 *   2. DELETE 该角色旧 role_menu + INSERT 新 role_menu（menuIds 由 Service 按 perms 过滤好）
+	 *   3. commit；任一步失败 rollback
+	 */
+	bool updateRoleWithMenus(const std::shared_ptr<Role>& role, const QList<qint32>& menuIds,
+		const QSqlDatabase& con = getConnection());
+
+	/*
+	 * 删除（停用）角色完整流程（同一事务）：
+	 *   1. RoleDao::delete_role_by_id(roleId, con) 把 role.user_state 置 0（伪删除）
+	 *   2. DELETE FROM role_menu WHERE role_id = ?，清掉该角色的全部授权
+	 *   3. commit；任一步失败 rollback
+	 */
+	bool deleteRoleWithMenus(qint32 roleId, const QSqlDatabase& con = getConnection());
+
+private:
+	// 覆盖写授权对的无事务实现，供 replacePairs 与 updateRoleWithMenus 复用
+	bool replacePairsInTx(qint32 roleId, const QList<qint32>& menuIds, const QSqlDatabase& con);
 };

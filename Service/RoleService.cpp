@@ -8,6 +8,8 @@
 
 namespace {
 
+	void validateFields(const std::shared_ptr<Role>& role);
+
 	// 按 role_key 取该角色可读的菜单 id（teacher 与 admin 一样读全部，common 读非 admin）
 	QList<qint32> assignableMenuIds(const QString& roleKey)
 	{
@@ -32,6 +34,58 @@ namespace {
 			|| ContextHolder::isSuperAdminRoleKey(role->role_key)
 			|| role->role_name == ContextHolder::teacherRole()
 			|| ContextHolder::isTeacherRoleKey(role->role_key));
+	}
+
+	// 修改角色共用的校验：返回库里的原始角色（保留创建信息用），失败抛异常
+	std::shared_ptr<Role> validateRoleForUpdate(const std::shared_ptr<Role>& role)
+	{
+		validateFields(role);
+		if (role->role_id <= 0) {
+			throw std::runtime_error("角色 ID 无效");
+		}
+		const auto old = RoleDao::instance()->search_by_id(role->role_id);
+		if (!old) {
+			throw std::runtime_error("角色不存在或已被删除");
+		}
+		if (isBuiltinAdmin(old)
+			&& (old->role_name != role->role_name || old->role_key != role->role_key)) {
+			throw std::runtime_error("系统角色的名称与权限标识不可修改");
+		}
+		if (auto same = RoleDao::instance()->search_by_name(role->role_name);
+			same && same->role_id != role->role_id) {
+			throw std::runtime_error("角色名称已被其他角色占用");
+		}
+		if (auto same = RoleDao::instance()->search_by_key(role->role_key);
+			same && same->role_id != role->role_id) {
+			throw std::runtime_error("权限标识已被其他角色占用");
+		}
+		return old;
+	}
+
+	// 创建信息不允许被编辑覆盖
+	std::shared_ptr<Role> makeToUpdate(const std::shared_ptr<Role>& role,
+		const std::shared_ptr<Role>& old, const QString& actor)
+	{
+		auto toUpdate = std::make_shared<Role>(*role);
+		toUpdate->creation_time = old->creation_time;
+		toUpdate->creator = old->creator;
+		toUpdate->is_unsubscribe = old->is_unsubscribe;
+		toUpdate->update_by = actor;
+		return toUpdate;
+	}
+
+	// 按 roleKey 允许的菜单过滤界面勾选，防绕过界面塞入越权菜单（顺带去重）
+	QList<qint32> filterAssignableIds(const QString& roleKey, const QSet<quint32>& menuIds)
+	{
+		const QList<qint32> allowed = assignableMenuIds(roleKey);
+		QList<qint32> filtered;
+		for (quint32 id : menuIds) {
+			const qint32 menuId = static_cast<qint32>(id);
+			if (allowed.contains(menuId) && !filtered.contains(menuId)) {
+				filtered.append(menuId);
+			}
+		}
+		return filtered;
 	}
 
 	void validateFields(const std::shared_ptr<Role>& role)
@@ -143,34 +197,24 @@ bool RoleService::updateRole(const std::shared_ptr<Role>& role)
 	if (!ContextHolder::isSuperAdmin()) {
 		return false;
 	}
-	validateFields(role);
-	if (role->role_id <= 0) {
-		throw std::runtime_error("角色 ID 无效");
-	}
+	const auto old = validateRoleForUpdate(role);
+	return m_dao->update_role(makeToUpdate(role, old, currentActor()));
+}
 
-	const auto old = m_dao->search_by_id(role->role_id);
-	if (!old) {
-		throw std::runtime_error("角色不存在或已被删除");
+bool RoleService::updateRole(const std::shared_ptr<Role>& role, const QSet<quint32>& menuIds)
+{
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
 	}
-	if (isBuiltinAdmin(old)
-		&& (old->role_name != role->role_name || old->role_key != role->role_key)) {
-		throw std::runtime_error("系统角色的名称与权限标识不可修改");
-	}
+	const auto old = validateRoleForUpdate(role);
+	auto toUpdate = makeToUpdate(role, old, currentActor());
 
-	if (auto same = m_dao->search_by_name(role->role_name); same && same->role_id != role->role_id) {
-		throw std::runtime_error("角色名称已被其他角色占用");
-	}
-	if (auto same = m_dao->search_by_key(role->role_key); same && same->role_id != role->role_id) {
-		throw std::runtime_error("权限标识已被其他角色占用");
-	}
+	// 按「修改后的 role_key」判定可读范围：标识从 common 改成 admin 时，
+	// 界面新勾选的 admin 菜单才不会被误过滤掉
+	const QList<qint32> filtered = filterAssignableIds(toUpdate->role_key, menuIds);
 
-	auto toUpdate = std::make_shared<Role>(*role);
-	// 创建信息不允许被编辑覆盖
-	toUpdate->creation_time = old->creation_time;
-	toUpdate->creator = old->creator;
-	toUpdate->is_unsubscribe = old->is_unsubscribe;
-	toUpdate->update_by = currentActor();
-	return m_dao->update_role(toUpdate);
+	// role 表与 role_menu 在同一个事务里更新，任一步失败全回滚
+	return m_menuDao->updateRoleWithMenus(toUpdate, filtered);
 }
 
 QSet<quint32> RoleService::menuIdsOfRole(qint32 roleId)
@@ -189,16 +233,8 @@ bool RoleService::setRoleMenus(qint32 roleId, const QSet<quint32>& menuIds)
 		return false;
 	}
 
-	// 只有 admin 角色能拿 perms=admin 的菜单；界面勾选之外再拦一道防越权
-	const QList<qint32> allowed = assignableMenuIds(role->role_key);
-	QList<qint32> filtered;
-	for (quint32 id : menuIds) {
-		const qint32 menuId = static_cast<qint32>(id);
-		if (allowed.contains(menuId)) {
-			filtered.append(menuId);
-		}
-	}
-	return m_menuDao->replacePairs(roleId, filtered);
+	// 按角色标识再拦一道防越权（admin/teacher 全菜单，common 非 admin）
+	return m_menuDao->replacePairs(roleId, filterAssignableIds(role->role_key, menuIds));
 }
 
 bool RoleService::deleteRoleById(qint32 id)
@@ -216,5 +252,55 @@ bool RoleService::deleteRoleById(qint32 id)
 	if (isBuiltinAdmin(role)) {
 		throw std::runtime_error("系统角色不能删除");
 	}
-	return m_dao->delete_role_by_id(id);
+	// 同一事务里伪删除 role 并清掉该角色的全部 role_menu 授权对
+	return m_menuDao->deleteRoleWithMenus(id);
+}
+
+QSet<qint32> RoleService::userIdsOfRole(qint32 roleId)
+{
+	if (roleId <= 0) {
+		return {};
+	}
+	return m_userRoleDao->userIdsOfRole(roleId);
+}
+
+bool RoleService::assignUsersToRole(const std::shared_ptr<Role>& role,
+	const QSet<qint32>& toAdd, const QSet<qint32>& toRemove)
+{
+	// 业务层兜底：绕过 UI 直接调 Service 也改不了角色分配
+	if (!ContextHolder::isSuperAdmin()) {
+		return false;
+	}
+	if (!role || role->role_id <= 0) {
+		return false;
+	}
+	// 没有任何变化：连事务都不开，直接返回成功
+	if (toAdd.isEmpty() && toRemove.isEmpty()) {
+		return true;
+	}
+
+	// remark 是实际写权限的来源（isSuperAdmin 只看它），必须与 role_user 同步改
+	QString remark;
+	if (ContextHolder::isSuperAdminRoleKey(role->role_key)
+		|| ContextHolder::isSuperAdminRole(role->role_name)) {
+		remark = ContextHolder::superAdminRole();
+	}
+	else if (ContextHolder::isTeacherRoleKey(role->role_key)
+		|| ContextHolder::isTeacherRole(role->role_name)) {
+		remark = ContextHolder::teacherRole();
+	}
+	else if (!ContextHolder::isSuperAdminRoleKey(role->role_key)
+		&& role->role_key != ContextHolder::normalRoleKey()) {
+		// 自定义角色：remark 记角色名便于界面展示，但不因此获得系统写权限
+		remark = role->role_name;
+	}
+
+	// 防止超管把自己从 admin 里删掉，导致系统再无超管可用：
+	// 现在 toRemove 直接就是「被取消勾选的人」，不用再查一次旧绑定。
+	if (ContextHolder::isSuperAdminRoleKey(role->role_key)
+		&& toRemove.contains(ContextHolder::selfId())) {
+		throw std::runtime_error("不能取消自己的超级管理员角色");
+	}
+
+	return m_userRoleDao->assignUsersToRole(role->role_id, toAdd, toRemove, remark);
 }

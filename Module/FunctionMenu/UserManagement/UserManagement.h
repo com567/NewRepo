@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_UserManagement.h"
+#include "Common/Utils/AsyncDbTask.hpp"
 
 #include <QStandardItemModel>
 #include <QWidget>
@@ -60,10 +61,15 @@ private:
     //条件或排序一变就整体清空，保证缓存不会过期
     QHash<int, QList<std::shared_ptr<User>>> m_pageCache;
 
+    // 搜索/翻页会连发多个异步查询，只接受最后一次的结果
+    AsyncDb::Serial m_querySerial;
+
     //按当前搜索条件重查总条数并加载当前页（搜索/重置/删除后调用）
     void reload();
-    //加载第 page 页进模型：缓存命中就不查库，未命中查库后入缓存
+    //分页器 pageChanged 信号的槽：带一个新代次请求指定页
     void loadPage(int page);
+    //缓存命中直接填模型；未命中后台查库，结果回来仍只填当前代次
+    void requestPage(int page, quint64 token);
     void setBatchSelectMode(bool enabled);
 
     int Default_line_Height{25};

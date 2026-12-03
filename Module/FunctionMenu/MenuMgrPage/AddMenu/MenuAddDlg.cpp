@@ -196,20 +196,9 @@ void MenuAddDlg::on_define_clicked()
 		return;
 	}
 
-	if (create) {
-		// 上级菜单只在新菜单时从下拉取；修改态沿用原 parent_id
-		const QString parentName = ui->PreviousMenu->currentText();
-		if (parentName == QStringLiteral("主目录")) {
-			menu->parent_id = 0;
-		}
-		else {
-			auto parent = MenuService::instance()->NameSearch(parentName);
-			if (!parent) {
-				return;
-			}
-			menu->parent_id = static_cast<quint16>(parent->function_id);
-		}
-	}
+	// 上级菜单只在新菜单时从下拉取；修改态沿用原 parent_id。
+	// 名称反查也放到后台任务里做，UI 线程不再同步查库。
+	const QString parentName = ui->PreviousMenu->currentText();
 
 	menu->function_name = ui->MenuName->text().trimmed();
 	menu->order_num = static_cast<quint8>(ui->show_index->value());
@@ -226,8 +215,20 @@ void MenuAddDlg::on_define_clicked()
 		? QStringLiteral("新增菜单") : QStringLiteral("修改菜单"),
 		this,
 		[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由 MenuMgrPage 复用
-		[menu, create]() -> AsyncWriteResult {
+		[menu, create, parentName]() -> AsyncWriteResult {
 			auto* service = MenuService::instance();
+			if (create) {
+				if (parentName == QStringLiteral("主目录")) {
+					menu->parent_id = 0;
+				}
+				else {
+					auto parent = service->NameSearch(parentName);
+					if (!parent) {
+						return { false, QStringLiteral("上级菜单不存在") };
+					}
+					menu->parent_id = static_cast<quint16>(parent->function_id);
+				}
+			}
 			const bool ok = create ? service->insertMenu(menu) : service->updateMenu(menu);
 			if (!ok) {
 				return { false, QStringLiteral("保存失败，请检查权限或数据库连接") };
