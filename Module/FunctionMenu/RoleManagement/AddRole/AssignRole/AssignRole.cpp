@@ -8,8 +8,11 @@
 #include "AssignRole.h"
 
 #include <QAbstractItemView>
+#include <QComboBox>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QSignalBlocker>
+#include <QSortFilterProxyModel>
 #include <QStandardItem>
 #include <stdexcept>
 
@@ -19,6 +22,43 @@ namespace {
 struct RoleAssignData {
 	QList<std::shared_ptr<User>> users;
 	QSet<qint32> assigned;
+};
+
+// 分配状态筛选代理：文本过滤交给基类，已分配/未分配按「打开弹窗时」的快照判断。
+// 用快照而不是当前勾选，是为了在「未分配」视图里勾人后该行不会当场消失，
+// 差异提交也仍然基于源 model 的全量勾选，不受视图筛选影响。
+class AssignFilterProxy : public QSortFilterProxyModel
+{
+public:
+	enum AssignState { All, Assigned, Unassigned };
+
+	explicit AssignFilterProxy(QObject* parent = nullptr) : QSortFilterProxyModel(parent) {}
+
+	void setAssignState(AssignState state) { m_state = state; invalidateFilter(); }
+	void setAssignedIds(const QSet<qint32>* ids) { m_assignedIds = ids; invalidateFilter(); }
+	// 初始快照更新后由页面主动触发重算（基类 invalidateFilter 是 protected）
+	void refresh() { invalidateFilter(); }
+
+protected:
+	bool filterAcceptsRow(int source_row, const QModelIndex& source_parent) const override
+	{
+		if (!QSortFilterProxyModel::filterAcceptsRow(source_row, source_parent)) {
+			return false;
+		}
+		if (m_state == All || !m_assignedIds) {
+			return true;
+		}
+		const QModelIndex index = sourceModel()->index(source_row, 1, source_parent);
+		if (!index.isValid()) {
+			return false;
+		}
+		const bool assigned = m_assignedIds->contains(index.data(Qt::UserRole).toInt());
+		return m_state == Assigned ? assigned : !assigned;
+	}
+
+private:
+	AssignState m_state{ All };
+	const QSet<qint32>* m_assignedIds{ nullptr };
 };
 
 }   // namespace
@@ -34,7 +74,31 @@ AssignRole::AssignRole(QWidget* parent)
 
 	m_model = new QStandardItemModel(this);
 	m_model->setHorizontalHeaderLabels({ QStringLiteral("分配"), QStringLiteral("用户") });
-	ui->userView->setModel(m_model);
+
+	// 搜索/筛选都走代理模型：文本只按「用户」列（昵称 + 账号）过滤，
+	// 已分配/未分配按初始快照判断。源 model 全量保留，被视图过滤掉的行
+	// 仍然带着原来的勾选状态，保存时不会被当成「取消勾选」。
+	auto* assignProxy = new AssignFilterProxy(this);
+	m_proxy = assignProxy;
+	m_proxy->setSourceModel(m_model);
+	m_proxy->setFilterKeyColumn(1);
+	m_proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+	assignProxy->setAssignedIds(&m_initialChecked);
+	ui->userView->setModel(m_proxy);
+	// 打字即时过滤，回车/搜索按钮也会重新应用一次（按钮不是摆设，和输入框同一口径）
+	connect(ui->searchEdit, &QLineEdit::textChanged, this, [this](const QString& text) {
+		m_proxy->setFilterFixedString(text.trimmed());
+	});
+	connect(ui->searchEdit, &QLineEdit::returnPressed, this, &AssignRole::on_searchBtn_clicked);
+	// 0=全部用户 1=已分配 2=未分配
+	connect(ui->filterBox, &QComboBox::currentIndexChanged, this, [this](int index) {
+		auto* proxy = static_cast<AssignFilterProxy*>(m_proxy);
+		const AssignFilterProxy::AssignState state = index == 1 ? AssignFilterProxy::Assigned
+			: index == 2 ? AssignFilterProxy::Unassigned
+			: AssignFilterProxy::All;
+		proxy->setAssignState(state);
+	});
+
 	ui->userView->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	ui->userView->verticalHeader()->hide();
 	ui->userView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
@@ -50,6 +114,9 @@ AssignRole::~AssignRole()
 void AssignRole::setRole(const std::shared_ptr<Role>& role)
 {
 	m_role = role;
+	// 清空上次的搜索/筛选条件，避免复用弹窗时被旧条件挡住整个列表
+	ui->filterBox->setCurrentIndex(0);
+	ui->searchEdit->clear();
 	m_model->removeRows(0, m_model->rowCount());
 	m_initialChecked.clear();
 	// 列表加载期间禁掉确定，防止空模型被当成「取消所有用户的角色」提交
@@ -100,6 +167,8 @@ void AssignRole::setRole(const std::shared_ptr<Role>& role)
 			}
 			// 记下打开时的勾选快照：保存时只提交差异，不做任何改动就不写库
 			m_initialChecked = result.value.assigned;
+			// 筛选依赖这份快照，快照更新后让代理重算一次
+			static_cast<AssignFilterProxy*>(m_proxy)->refresh();
 			m_loaded = true;
 			ui->define->setEnabled(true);
 		});
@@ -160,4 +229,10 @@ void AssignRole::on_define_clicked()
 void AssignRole::on_remove_clicked()
 {
 	close();
+}
+
+void AssignRole::on_searchBtn_clicked()
+{
+	// 与输入框 textChanged 同一口径；按钮/回车给不想等即时过滤的人一个明确入口
+	m_proxy->setFilterFixedString(ui->searchEdit->text().trimmed());
 }

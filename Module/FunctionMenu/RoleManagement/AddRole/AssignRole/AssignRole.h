@@ -4,6 +4,7 @@
 #include "Common/Utils/AsyncDbTask.hpp"
 
 #include <QSet>
+#include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QWidget>
 #include <memory>
@@ -33,10 +34,14 @@ signals:
 public slots:
 	void on_define_clicked();
 	void on_remove_clicked();
+	// 搜索按钮 / 回车：把输入框文本应用到内存代理模型
+	void on_searchBtn_clicked();
 
 private:
 	Ui::AssignRoleClass* ui;
 	QStandardItemModel* m_model{};
+	// 搜索代理：只影响视图显示，源 model 保持全量；保存时遍历源 model，隐藏行的勾选不丢
+	QSortFilterProxyModel* m_proxy{};
 	std::shared_ptr<Role> m_role{};
 	// 打开弹窗时的初始勾选快照：保存时只提交与它的差异，无变化不写库
 	QSet<qint32> m_initialChecked;

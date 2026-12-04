@@ -483,6 +483,12 @@ RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDel
    → openAssignDlg(role) → requireSuperAdmin → AssignRole::setRole(role)
    → 一次后台查询取「全部用户」+「该角色已绑定的用户」，GUI 线程填 QTableView：
      勾选 = 已拥有该角色；未勾选 = 没有
+   → 搜索框按昵称 / 账号过滤（打字即时生效，搜索按钮/回车也重新应用）：
+     AssignFilterProxy 继承 QSortFilterProxyModel，只作用于视图，
+     源 m_model 保持全量；搜索隐藏掉的行勾选状态不丢，保存仍按全量做差异
+   → 筛选下拉「全部用户 / 已分配 / 未分配」按 m_initialChecked 快照判断，
+     与文本搜索可组合；用快照而非当前勾选，是为了在「未分配」视图里勾人后
+     该行不会当场消失。筛选全部在内存做，不查库
    → 弹窗用 m_initialChecked 存打开时的勾选快照：确定时当前勾选与快照做差，
      toAdd = 新增勾选、toRemove = 取消勾选；两者都空则直接返回，
      不弹确认框、不开事务、不发任何 SQL（"没改就不写库"）
@@ -604,6 +610,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 - **UI 结构**：每个 `.ui` 根 widget 下必须先垫一层 plain `QWidget`（如 `bg` / `Function_zone`）承载白底圆角样式，内容控件放进它的布局，不允许直接拼在顶层布局上（顶层是自定义 QWidget 子类，样式表背景默认不生效）。
 - **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `"教职员工"` / `admin` / `common` / `teacher` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。三档角色：`common` 普通用户、`admin` 超级管理员（读写全量）、`teacher` 教职员工（**可读全部菜单但无任何写权限**，靠 `role.role_key` 标识，不需要在 `Function_menu.perms` 里加 teacher）。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部非 admin 菜单，**不再依赖 `role_menu` 逐项命中**；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）仅 admin / teacher 可见。`role_user` 用于识别绑定了 admin / teacher 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单，勾选范围统一取 `GetAssignableMenuList(roleKey)`（admin / teacher 全勾，common 只勾 10 项非 admin）；不可查看的项灰色且不可勾选。权限标识与菜单权限字符都改成 `QComboBox`（`Common/Widgets/PermissionCombo.hpp`，data 才是写库值），角色下拉切换会立刻重算整棵树的勾选，旁边 `help.svg` 问号图标悬停提示「common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限」。保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 现有：common 角色 10 项、admin 角色 15 项；teacher 角色由超管在角色管理里新增，勾选全部 15 项后随 `role` 一起在一个事务里落库。
 - **新增查重只读内存**：角色页从 `RoleManagement::m_pageCache`（翻过的页 + 当前表格行）收 `角色名称 / 权限标识` 集合，菜单页额外保存一份全量菜单树 `MenuMgrPage::m_allMenus`（树形展示无分页器），递归收 `菜单名称` 集合；两个集合分别通过 `RoleAddDlg::setExistingKeys()` / `MenuAddDlg::setExistingNames()` 传给弹窗，在**字段校验后、警告确认前**拦截重复，不为此查数据库。修改态不查重（排除自己）。Service 层原有的唯一性校验保留作绕过界面时的兜底。
+- **搜索/过滤优先走内存**：凡是内存里已有全量数据的（菜单页 `m_allMenus`、角色分配弹窗的源 `m_model`、各页 `m_pageCache`），搜索框 / 筛选下拉 / 查重一律纯内存过滤，不发 query。`MenuMgrPage` 只在进入页面与增删改成功后用 `reloadAllMenus()` 查库刷新全量树；搜索回车和下拉切换调 `on_searchBtn_clicked()` 做内存过滤，复刻 `MenuService::SearchMenu` 的「命中项 + 补祖先」语义（用 `Menu` 浅拷贝承载过滤后的 children，不污染 `m_allMenus`）。`AssignRole` 用 `QSortFilterProxyModel` 过滤视图，隐藏行的勾选状态仍在源 model，差异提交不受影响。
 - **删除用户 = 伪删除**：`UserDao::delete_user_by_id()` 是 `UPDATE ... SET user_state = 0`，整行保留；注销 `unsubscribe_user(id, password, con)` 用一条
   `UPDATE ... SET user_state = 0 WHERE id = ? AND password = ? AND user_state <> 0`
   靠 `numRowsAffected() > 0` 原子完成验密 + 停用；`UserService::unsubscribe_self()` 的 id 强制取 `selfId()`，UI 只传密码。**密码按项目现状明文存库，不要擅自引入哈希**。

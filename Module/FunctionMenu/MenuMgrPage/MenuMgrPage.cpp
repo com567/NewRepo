@@ -13,11 +13,45 @@
 #include <QShowEvent>
 
 namespace {
-	// 全量树和筛选结果在同一次查询里取，避免两次查询之间数据不一致
-	struct MenuQueryData {
-		QList<std::shared_ptr<Menu>> all;
-		QList<std::shared_ptr<Menu>> filtered;
-	};
+	// 单个菜单是否命中搜索条件：name 为空不过滤；is_frame -1 不过滤，0=内链，1=外链。
+	// 复用 MenuDao::SearchMenu 的口径（LIKE 名称 + is_frame 精确匹配）。
+	bool matchMenu(const std::shared_ptr<Menu>& menu, const QString& name, int is_frame)
+	{
+		if (!menu) {
+			return false;
+		}
+		if (!name.isEmpty() && !menu->function_name.contains(name, Qt::CaseInsensitive)) {
+			return false;
+		}
+		if ((is_frame == 0 || is_frame == 1) && menu->is_frame != is_frame) {
+			return false;
+		}
+		return true;
+	}
+
+	// 从内存全量树里过滤：命中节点 + 其所有祖先都保留（复刻 MenuService::SearchMenu
+	// 的「补祖先再拼树」语义），未命中且子孙也没命中的分支整枝丢弃。纯内存，不查库。
+	// 用浅拷贝节点承载过滤后的 children，绝不修改 m_allMenus 里共享的真实树。
+	bool filterSubtree(const std::shared_ptr<Menu>& menu, const QString& name, int is_frame,
+		QList<std::shared_ptr<Menu>>& out)
+	{
+		if (!menu) {
+			return false;
+		}
+		QList<std::shared_ptr<Menu>> keptChildren;
+		bool childHit = false;
+		for (const auto& child : menu->children) {
+			childHit = filterSubtree(child, name, is_frame, keptChildren) || childHit;
+		}
+		const bool selfHit = matchMenu(menu, name, is_frame);
+		if (!selfHit && !childHit) {
+			return false;
+		}
+		auto copy = std::make_shared<Menu>(*menu);
+		copy->children = keptChildren;
+		out.append(copy);
+		return true;
+	}
 }
 
 MenuMgrPage::MenuMgrPage(QWidget* parent)
@@ -78,7 +112,7 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 							result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
 							result.message);
 						if (result.ok) {
-							on_searchBtn_clicked();
+							reloadAllMenus();
 						}
 					});
 				});
@@ -195,43 +229,49 @@ static void recursionFn(const QList<std::shared_ptr<Menu>>& menus, QStandardItem
 		}
 }
 
-void MenuMgrPage::on_searchBtn_clicked()
+void MenuMgrPage::reloadAllMenus()
 {
-	if (m_model->rowCount() > 0) {
-		m_model->removeRows(0, m_model->rowCount());
-	}
-
-	//搜索框和筛选栏同时生效：全部=-1(不过滤)，内链=0，外链=1
-	const QString text = ui->searchbox->text().trimmed();
-	const int is_frame = ui->comboBox->currentIndex() - 1;
+	// 唯一需要查库的地方：首次加载 / 增删改成功后刷新内存全量树。
 	const quint64 token = m_querySerial.next();
-
-	// 全量树 + 筛选结果一次查完，结果回 GUI 线程再填模型
-	AsyncDb::query<MenuQueryData>(this,
-		[text, is_frame]() {
-			auto* service = MenuService::instance();
-			return MenuQueryData{ service->GetMenuTree(), service->SearchMenu(text, is_frame) };
-		},
-		[this, token](const AsyncQueryResult<MenuQueryData>& result) {
+	AsyncDb::query<QList<std::shared_ptr<Menu>>>(this,
+		[]() { return MenuService::instance()->GetMenuTree(); },
+		[this, token](const AsyncQueryResult<QList<std::shared_ptr<Menu>>>& result) {
 			if (!m_querySerial.isCurrent(token)) {
 				return;
 			}
 			if (!result.ok) {
 				NotifyTipManager::instance()->addNotifyTip(
-					NotifyTipBox::IconType::Error, "查询菜单失败");
+					NotifyTipBox::IconType::Error, "加载菜单失败");
 				return;
 			}
-			// 全量树留在内存里，供上级菜单下拉和新增查重用（查重时不再查数据库）
-			m_allMenus = result.value.all;
-			for (const auto& menu : result.value.filtered) {
-				auto item = GetMenuItem(menu);
-				if (item.isEmpty()) {
-					continue;
-				}
-				recursionFn(menu->children, item.first());
-				m_model->appendRow(item);
-			}
+			m_allMenus = result.value;
+			on_searchBtn_clicked();   // 用最新全量树重跑一次内存过滤
 		});
+}
+
+void MenuMgrPage::on_searchBtn_clicked()
+{
+	// 搜索/筛选纯内存：直接过滤常驻的 m_allMenus，不发任何 query。
+	if (m_model->rowCount() > 0) {
+		m_model->removeRows(0, m_model->rowCount());
+	}
+
+	// 搜索框和筛选栏同时生效：全部=-1(不过滤)，内链=0，外链=1
+	const QString text = ui->searchbox->text().trimmed();
+	const int is_frame = ui->comboBox->currentIndex() - 1;
+
+	QList<std::shared_ptr<Menu>> hits;
+	for (const auto& menu : m_allMenus) {
+		filterSubtree(menu, text, is_frame, hits);
+	}
+	for (const auto& menu : hits) {
+		auto item = GetMenuItem(menu);
+		if (item.isEmpty()) {
+			continue;
+		}
+		recursionFn(menu->children, item.first());
+		m_model->appendRow(item);
+	}
 }
 
 void MenuMgrPage::on_Exploded_clicked(bool checked)
@@ -260,8 +300,8 @@ void MenuMgrPage::on_Add_clicked()
 
 void MenuMgrPage::on_Renovate_clicked()
 {
-	on_searchBtn_clicked();
-
+	// 增删改成功后数据变了，这时才查库刷新内存全量树
+	reloadAllMenus();
 }
 
 void MenuMgrPage::showEvent(QShowEvent* event)
@@ -270,8 +310,8 @@ void MenuMgrPage::showEvent(QShowEvent* event)
 	// Coating 是全局单例，可能被其它页面 setViewPort 重新挂载；切回本页时改回来，
 	// 否则权限提示/删除确认框会显示到别的页面上（与 Replenishing 页同款处理）
 	Coating::instance()->setViewPort(this);
-	// 每次进入页面自动刷新，添加菜单后新分配的ID立即可见
-	on_searchBtn_clicked();
+	// 进入页面时查库刷新一次内存全量树；此后搜索/筛选都在内存里做
+	reloadAllMenus();
 }
 
 QPointer<MsgBox> MenuMgrPage::m_delMsgBox()

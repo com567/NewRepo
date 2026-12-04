@@ -26,6 +26,7 @@
 - 权限下拉：`PermissionCombo.hpp` 负责 fill/select/currentKey（data 是写库值）；角色 keyBox 三档 common/admin/teacher，菜单 powerBox 两档。旁挂 help.svg，toolTip 取 `ContextHolder::permissionHelpText()`。两处 `.ui` 都要 include `Resource.qrc`。
 
 ## 全量异步数据库访问
+- **铁律：凡是能在内存直接查找的，绝不查数据库。** 搜索 / 过滤 / 查重 / 下拉选项一律基于内存数据（页面 `m_allMenus`、`m_pageCache`，弹窗 `m_initialChecked` + `QSortFilterProxyModel`）；只有首次加载和增删改后刷新才查库。新增搜索功能先看内存有没有全量数据，有就纯内存过滤（QSortFilterProxyModel 或集合差），不要发 query。
 - `Common/Utils/AsyncDbTask.hpp` header-only 是**所有 DB 读写的唯一入口**：`AsyncDb::run(context, job, done)`（写，job 返回 `AsyncWriteResult{ok,message}`）、`AsyncDb::query<T>(context, job, done)`（读，done 收 `AsyncQueryResult<T>{ok,value,message}`）、`AsyncDb::Serial`（`next()`/`isCurrent(token)` 请求代次）。job 在 `QThreadPool`，异常转失败；done 用 `Qt::QueuedConnection` 回 context 线程，context 析构自动丢弃回调。**Serial 类必须定义在 `namespace AsyncDb` 内**。
 - 读覆盖：登录/找回密码查用户、用户/角色分页 count+page、菜单全量树+筛选、角色弹窗菜单树+角色数、首页路由；写覆盖管理端增删改 + 注册/找回密码 + 个人资料 5 项 + 用户/菜单删除。UI 线程只在 done 里 appendRow / setRouterVo / 改 UI 和 `getSelf()` 内存。
 - 分页查询新增 `requestPage(page, token)`：分页器触发 `loadPage` 时 `next()` 开新代次；搜索/翻页/下拉切换丢弃过期结果。查询条件、排序、roleKey 全部按值捕获进 job，后台 lambda 禁止读 `this`。
