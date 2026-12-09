@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "Common/Redis/RedisCache.h"
+#include "ContextHolder.h"
 #include "Module/Home/HomePage.h"
 
 MainWindow::MainWindow(QWidget *parent)
@@ -38,6 +40,11 @@ void MainWindow::enterHomePage()
 	NotifyTipManager::instance()->setViewPort(this);
 
 	connect(m_homePage.get(), &HomePage::sig_quit_login, this, [this] {
+		// 先记 id 再清内存用户，然后删 Redis 会话：
+		// 原来退出只切页面、ContextHolder 里还留着上个账号（权限判定会串）。
+		const qint32 userId = ContextHolder::selfId();
+		ContextHolder::instance()->clearSelf();
+		RedisCache::instance()->clearSession(userId);
 		ui->stackedWidget->setCurrentWidget(ui->LoginPageContainer);
 		NotifyTipManager::instance()->addNotifyTip(
 			NotifyTipBox::IconType::Success, QStringLiteral("退出成功"));

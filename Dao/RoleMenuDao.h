@@ -82,7 +82,9 @@ public:
 	 * 删除（停用）角色完整流程（同一事务）：
 	 *   1. RoleDao::delete_role_by_id(roleId, con) 把 role.user_state 置 0（伪删除）
 	 *   2. DELETE FROM role_menu WHERE role_id = ?，清掉该角色的全部授权
-	 *   3. commit；任一步失败 rollback
+	 *   3. DELETE FROM role_user WHERE role_id = ?，清掉该角色的全部用户绑定
+	 *      同时把这些用户的 remark 清空（回落普通用户），避免「角色没了但 remark 还在」
+	 *   4. commit；任一步失败 rollback
 	 */
 	bool deleteRoleWithMenus(qint32 roleId, const QSqlDatabase& con = getConnection());
 

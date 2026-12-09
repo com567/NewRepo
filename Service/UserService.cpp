@@ -1,10 +1,16 @@
 #include "UserService.h"
 #include "Common/Base/SensitiveWords.hpp"
 #include "Common/Config/Config.h"
+#include "Common/Redis/CacheCodec.hpp"
+#include "Common/Redis/RedisCache.h"
 #include "ContextHolder.h"
 #include <QDateTime>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
+#include <climits>
+#include <functional>
 #include <stdexcept>
 
 UserService::UserService()
@@ -19,7 +25,8 @@ UserService::~UserService()
 int UserService::maxCount()
 {
 	if (!ContextHolder::isLoggedIn())return 0;
-	return ContextHolder::isSuperAdmin() ? 5000 : 500;
+	// 超级管理员不再有 5000 条上限；普通用户仍限制 500 条
+	return ContextHolder::isSuperAdmin() ? INT_MAX : 500;
 }
 
 bool UserService::insertUser(const std::shared_ptr<User>& user)
@@ -73,7 +80,9 @@ bool UserService::insertUser(const std::shared_ptr<User>& user)
 	const auto self = ContextHolder::instance()->getSelf();
 	user->creator = self ? (self->nickName.isEmpty() ? self->userName : self->nickName)
 		: QString();
-	return userService->insert_user(user);
+	const bool ok = userService->insert_user(user);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::updateUser(const std::shared_ptr<User>& user)
@@ -108,28 +117,72 @@ bool UserService::updateUser(const std::shared_ptr<User>& user)
 			throw std::runtime_error("手机号已被其他用户绑定");
 		}
 	}
-	return userService->update_user(user);
+	const bool ok = userService->update_user(user);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
+
+namespace {
+
+// 读路径统一封装：命中缓存直接反序列化，miss 才查库并回填。
+// 缓存失败（Redis 挂/解析失败）一律当 miss，绝不把失败抛给业务层。
+QList<std::shared_ptr<User>> cachedUsers(const QString& key,
+	std::function<QList<std::shared_ptr<User>>()> load)
+{
+	QJsonDocument doc;
+	if (RedisCache::instance()->getJson(key, doc) && doc.isArray()) {
+		return CacheCodec::usersFromJson(doc.array());
+	}
+	auto users = load();
+	RedisCache::instance()->setJson(key, QJsonDocument(CacheCodec::usersToJson(users)));
+	return users;
+}
+
+QString userQueryKey(const QString& kind, int maxCount, const QString& keyword,
+	const QString& gender, const QString& remark)
+{
+	return CacheCodec::keyUserPage(CacheCodec::joinParams({
+		kind, QString::number(maxCount), keyword, gender, remark }));
+}
+
+}   // namespace
 
 QList<std::shared_ptr<User>> UserService::UserList()
 {
-	return userService->search_users(maxCount());
+	return cachedUsers(CacheCodec::keyUsersAll(), [this] { return userService->search_users(maxCount()); });
 }
 
 QList<std::shared_ptr<User>> UserService::search_users(const QString& keyword, const QString& gender, const QString& remark)
 {
-	return userService->search_users(maxCount(), keyword, gender, remark);
+	return cachedUsers(userQueryKey(QStringLiteral("list"), maxCount(), keyword, gender, remark),
+		[this, keyword, gender, remark] { return userService->search_users(maxCount(), keyword, gender, remark); });
 }
 
 QList<std::shared_ptr<User>> UserService::search_users_page(int page, int pageSize,
 	const QString& keyword, const QString& gender, const QString& remark, bool desc)
 {
-	return userService->search_users_page(page, pageSize, maxCount(), keyword, gender, remark, desc);
+	const QString key = CacheCodec::keyUserPage(CacheCodec::joinParams({
+		QStringLiteral("page"), QString::number(maxCount()),
+		QString::number(page), QString::number(pageSize),
+		keyword, gender, remark, desc ? QStringLiteral("1") : QStringLiteral("0") }));
+	return cachedUsers(key, [this, page, pageSize, keyword, gender, remark, desc] {
+		return userService->search_users_page(page, pageSize, maxCount(), keyword, gender, remark, desc);
+	});
 }
 
 qint64 UserService::search_users_count(const QString& keyword, const QString& gender, const QString& remark)
 {
-	return userService->search_users_count(maxCount(), keyword, gender, remark);
+	const QString key = CacheCodec::keyUserPage(CacheCodec::joinParams({
+		QStringLiteral("count"), QString::number(maxCount()), keyword, gender, remark }));
+	QJsonDocument doc;
+	if (RedisCache::instance()->getJson(key, doc) && doc.isObject()) {
+		return static_cast<qint64>(doc.object().value(QStringLiteral("count")).toDouble());
+	}
+	const qint64 count = userService->search_users_count(maxCount(), keyword, gender, remark);
+	QJsonObject obj;
+	obj[QStringLiteral("count")] = static_cast<qint64>(count);
+	RedisCache::instance()->setJson(key, QJsonDocument(obj));
+	return count;
 }
 
 std::shared_ptr<User> UserService::searchUser_name(const QString& name )
@@ -163,13 +216,17 @@ bool UserService::register_user(const QString& account, const QString& password 
 	if (account.size() == 0 || account.size() > 36)return false;
 	// 登录页传进来的 account 就是昵称（账号由 CaptchaMaker 随机生成），昵称走同一套约束
 	if (SensitiveWords::contains(account))return false;
-	return userService->register_user(account, password);
+	const bool ok = userService->register_user(account, password);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::modify_password(const QString& account, const QString& new_password )
 {
 	if (account.size() == 0 || account.size() > 36|| new_password.size()<8)return false;
-	return userService->modify_password(account, new_password);
+	const bool ok = userService->modify_password(account, new_password);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::modify_nickName(const QString& nick_name )
@@ -178,7 +235,9 @@ bool UserService::modify_nickName(const QString& nick_name )
 	// 个人资料改昵称是账号自身流程，同样受敏感词约束
 	if (SensitiveWords::contains(nick_name))return false;
 	if (!ContextHolder::isLoggedIn())return false;
-	return userService->modify_nickName(ContextHolder::selfId(),nick_name);
+	const bool ok = userService->modify_nickName(ContextHolder::selfId(), nick_name);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::modify_avatar(qint32 id, const QByteArray& data, const QString& format)
@@ -195,26 +254,34 @@ bool UserService::modify_avatar(qint32 id, const QByteArray& data, const QString
         		return false;
 	}
 	file.write(data);
-	return userService->modify_avatar(id,filename);
+	const bool ok = userService->modify_avatar(id, filename);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::modify_dateBirth(const QString& date_birth )
 {
 	if (!ContextHolder::isLoggedIn())return false;
-	return userService->modify_dateBirth(ContextHolder::selfId(),date_birth);
+	const bool ok = userService->modify_dateBirth(ContextHolder::selfId(), date_birth);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::modify_gender(const QString& gender )
 {
 	if (!ContextHolder::isLoggedIn())return false;
-	return userService->modify_gender(ContextHolder::selfId(),gender);
+	const bool ok = userService->modify_gender(ContextHolder::selfId(), gender);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::modify_phoneNumber(const QString& phone_number )
 {
 	if( phone_number.size() != 11)return false;
 	if (!ContextHolder::isLoggedIn())return false;
-	return userService->modify_phoneNumber(ContextHolder::selfId(),phone_number);
+	const bool ok = userService->modify_phoneNumber(ContextHolder::selfId(), phone_number);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::unsubscribe_self(const QString& password)
@@ -224,7 +291,10 @@ bool UserService::unsubscribe_self(const QString& password)
 	if (!ContextHolder::isLoggedIn() || password.isEmpty()) {
 		return false;
 	}
-	return userService && userService->unsubscribe_user(ContextHolder::selfId(), password);
+	// 注销是跨表写：user_state + role_user + remark 必须同事务，不能只改一张表
+	const bool ok = userService && userService->unsubscribeUserWithRole(ContextHolder::selfId(), password);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }
 
 bool UserService::delete_user_by_id(qint32 id)
@@ -234,5 +304,8 @@ bool UserService::delete_user_by_id(qint32 id)
 	if (!ContextHolder::isSuperAdmin()) {
 		return false;
 	}
-	return userService && userService->delete_user_by_id(id);
+	// 删除用户是跨表写：user_state + role_user + remark 必须同事务
+	const bool ok = userService && userService->deleteUserWithRole(id);
+	if (ok) RedisCache::instance()->invalidateUsers();
+	return ok;
 }

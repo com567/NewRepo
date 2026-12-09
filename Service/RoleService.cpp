@@ -1,9 +1,15 @@
 #include "RoleService.h"
+#include "Common/Redis/CacheCodec.hpp"
+#include "Common/Redis/RedisCache.h"
 #include "ContextHolder.h"
 #include "Dao/MenuDao.h"
 #include "Domain/Entity/User.hpp"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
+#include <climits>
+#include <functional>
 #include <stdexcept>
 
 namespace {
@@ -126,7 +132,8 @@ int RoleService::maxCount()
 	if (!ContextHolder::isLoggedIn()) {
 		return 0;
 	}
-	return ContextHolder::isSuperAdmin() ? 5000 : 500;
+	// 超级管理员不再有 5000 条上限；普通用户仍限制 500 条
+	return ContextHolder::isSuperAdmin() ? INT_MAX : 500;
 }
 
 QString RoleService::currentActor() const
@@ -138,15 +145,47 @@ QString RoleService::currentActor() const
 	return self->nickName.isEmpty() ? self->userName : self->nickName;
 }
 
+namespace {
+
+QList<std::shared_ptr<Role>> cachedRoles(const QString& key,
+	std::function<QList<std::shared_ptr<Role>>()> load)
+{
+	QJsonDocument doc;
+	if (RedisCache::instance()->getJson(key, doc) && doc.isArray()) {
+		return CacheCodec::rolesFromJson(doc.array());
+	}
+	auto roles = load();
+	RedisCache::instance()->setJson(key, QJsonDocument(CacheCodec::rolesToJson(roles)));
+	return roles;
+}
+
+}   // namespace
+
 QList<std::shared_ptr<Role>> RoleService::search_roles_page(int page, int pageSize,
 	const QString& keyword, const QString& state, const QString& roleName, bool desc)
 {
-	return m_dao->search_roles_page(page, pageSize, maxCount(), keyword, state, roleName, desc);
+	const QString key = CacheCodec::keyRolePage(CacheCodec::joinParams({
+		QStringLiteral("page"), QString::number(maxCount()),
+		QString::number(page), QString::number(pageSize),
+		keyword, state, roleName, desc ? QStringLiteral("1") : QStringLiteral("0") }));
+	return cachedRoles(key, [this, page, pageSize, keyword, state, roleName, desc] {
+		return m_dao->search_roles_page(page, pageSize, maxCount(), keyword, state, roleName, desc);
+	});
 }
 
 qint64 RoleService::search_roles_count(const QString& keyword, const QString& state, const QString& roleName)
 {
-	return m_dao->search_roles_count(maxCount(), keyword, state, roleName);
+	const QString key = CacheCodec::keyRolePage(CacheCodec::joinParams({
+		QStringLiteral("count"), QString::number(maxCount()), keyword, state, roleName }));
+	QJsonDocument doc;
+	if (RedisCache::instance()->getJson(key, doc) && doc.isObject()) {
+		return static_cast<qint64>(doc.object().value(QStringLiteral("count")).toDouble());
+	}
+	const qint64 count = m_dao->search_roles_count(maxCount(), keyword, state, roleName);
+	QJsonObject obj;
+	obj[QStringLiteral("count")] = static_cast<qint64>(count);
+	RedisCache::instance()->setJson(key, QJsonDocument(obj));
+	return count;
 }
 
 bool RoleService::insertRole(const std::shared_ptr<Role>& role)
@@ -189,6 +228,7 @@ bool RoleService::insertRole(const std::shared_ptr<Role>& role)
 	}
 	// 自增 id 回填给界面（insertRoleWithMenus 内部由 RoleDao::insert_role 填好）
 	role->role_id = toInsert->role_id;
+	RedisCache::instance()->invalidateRoles();
 	return true;
 }
 
@@ -198,7 +238,9 @@ bool RoleService::updateRole(const std::shared_ptr<Role>& role)
 		return false;
 	}
 	const auto old = validateRoleForUpdate(role);
-	return m_dao->update_role(makeToUpdate(role, old, currentActor()));
+	const bool ok = m_dao->update_role(makeToUpdate(role, old, currentActor()));
+	if (ok) RedisCache::instance()->invalidateRoles();
+	return ok;
 }
 
 bool RoleService::updateRole(const std::shared_ptr<Role>& role, const QSet<quint32>& menuIds)
@@ -214,7 +256,9 @@ bool RoleService::updateRole(const std::shared_ptr<Role>& role, const QSet<quint
 	const QList<qint32> filtered = filterAssignableIds(toUpdate->role_key, menuIds);
 
 	// role 表与 role_menu 在同一个事务里更新，任一步失败全回滚
-	return m_menuDao->updateRoleWithMenus(toUpdate, filtered);
+	const bool ok = m_menuDao->updateRoleWithMenus(toUpdate, filtered);
+	if (ok) RedisCache::instance()->invalidateRoles();
+	return ok;
 }
 
 QSet<quint32> RoleService::menuIdsOfRole(qint32 roleId)
@@ -234,7 +278,9 @@ bool RoleService::setRoleMenus(qint32 roleId, const QSet<quint32>& menuIds)
 	}
 
 	// 按角色标识再拦一道防越权（admin/teacher 全菜单，common 非 admin）
-	return m_menuDao->replacePairs(roleId, filterAssignableIds(role->role_key, menuIds));
+	const bool ok = m_menuDao->replacePairs(roleId, filterAssignableIds(role->role_key, menuIds));
+	if (ok) RedisCache::instance()->invalidateRoles();
+	return ok;
 }
 
 bool RoleService::deleteRoleById(qint32 id)
@@ -253,7 +299,9 @@ bool RoleService::deleteRoleById(qint32 id)
 		throw std::runtime_error("系统角色不能删除");
 	}
 	// 同一事务里伪删除 role 并清掉该角色的全部 role_menu 授权对
-	return m_menuDao->deleteRoleWithMenus(id);
+	const bool ok = m_menuDao->deleteRoleWithMenus(id);
+	if (ok) RedisCache::instance()->invalidateRoles();
+	return ok;
 }
 
 QSet<qint32> RoleService::userIdsOfRole(qint32 roleId)
@@ -302,5 +350,11 @@ bool RoleService::assignUsersToRole(const std::shared_ptr<Role>& role,
 		throw std::runtime_error("不能取消自己的超级管理员角色");
 	}
 
-	return m_userRoleDao->assignUsersToRole(role->role_id, toAdd, toRemove, remark);
+	const bool ok = m_userRoleDao->assignUsersToRole(role->role_id, toAdd, toRemove, remark);
+	// 分配会改 user.remark（决定权限），用户列表和角色列表缓存都要失效
+	if (ok) {
+		RedisCache::instance()->invalidateUsers();
+		RedisCache::instance()->invalidateRoles();
+	}
+	return ok;
 }

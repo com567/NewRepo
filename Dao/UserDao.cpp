@@ -345,6 +345,47 @@ bool UserDao::delete_user_by_id(qint32 id, const QSqlDatabase& con)
 	return true;
 }
 
+bool UserDao::deleteUserWithRole(qint32 id, const QSqlDatabase& con)
+{
+	if (id <= 0) {
+		return false;
+	}
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "UserDao::deleteUserWithRole transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 伪删除用户（保留行，便于追溯）
+	if (!delete_user_by_id(id, db)) {
+		db.rollback();
+		return false;
+	}
+	// 2) 清掉 role_user 绑定；一个用户只允许一个角色，这里按 user_id 删全
+	QSqlQuery del(db);
+	if (!del.prepare(QStringLiteral("DELETE FROM role_user WHERE user_id = ?"))) {
+		db.rollback();
+		return false;
+	}
+	del.addBindValue(id);
+	if (!del.exec()) {
+		qDebug() << "UserDao::deleteUserWithRole del role_user failed:" << del.lastError().text();
+		db.rollback();
+		return false;
+	}
+	// 3) 清 remark，回落普通用户
+	if (!modify_remark(id, QString(), db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
 bool UserDao::unsubscribe_user(qint32 id, const QString& password, const QSqlDatabase& con)
 {
 	if (id <= 0 || password.isEmpty()) {
@@ -369,4 +410,49 @@ bool UserDao::unsubscribe_user(qint32 id, const QString& password, const QSqlDat
 		return false;
 	}
 	return query.numRowsAffected() > 0;
+}
+
+bool UserDao::unsubscribeUserWithRole(qint32 id, const QString& password, const QSqlDatabase& con)
+{
+	if (id <= 0 || password.isEmpty()) {
+		return false;
+	}
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "UserDao::unsubscribeUserWithRole transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 一条 SQL 完成「验密码 + 伪删除」，numRowsAffected=0 视为失败（密码错/已注销）
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral(
+		"UPDATE Taoist_temple_user SET user_state = 0 "
+		"WHERE id = ? AND password = ? AND user_state <> 0"));
+	query.addBindValue(id);
+	query.addBindValue(password);
+	if (!query.exec() || query.numRowsAffected() <= 0) {
+		db.rollback();
+		return false;
+	}
+	// 2) 清 role_user + remark
+	QSqlQuery del(db);
+	if (!del.prepare(QStringLiteral("DELETE FROM role_user WHERE user_id = ?"))) {
+		db.rollback();
+		return false;
+	}
+	del.addBindValue(id);
+	if (!del.exec()) {
+		db.rollback();
+		return false;
+	}
+	if (!modify_remark(id, QString(), db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		db.rollback();
+		return false;
+	}
+	return true;
 }

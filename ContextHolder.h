@@ -20,6 +20,8 @@ public:
 	// 当前登录用户对象：需要读取/修改具体字段时才用它
 	void setSelf(std::shared_ptr<User> user);
 	std::shared_ptr<User> getSelf() const;
+	// 退出登录：清空内存中的当前用户（原来遗留的"退出后仍算已登录"问题）
+	void clearSelf();
 
 	// ===== 所有「判断当前登录用户信息」的函数统一放这里 =====
 	// 别处不要再自己解 getSelf() 做身份判断，避免多套口径

@@ -2,12 +2,16 @@
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Widgets/ClickLabel.h"
+#include "Common/Redis/CacheCodec.hpp"
+#include "Common/Redis/RedisCache.h"
 #include "Common/Utils/StringUtils.h"
 #include "Common/Utils/AsyncDbTask.hpp"
 #include "ContextHolder.h"
 #include "Service/UserService.h"
 #include "Domain/Entity/User.hpp"
 #include "MainWindow.h"
+#include <QDateTime>
+#include <QJsonObject>
 #include <QPainter>
 
 namespace {
@@ -140,6 +144,16 @@ void LoginPage::on_LoginBtn1_clicked()
                 config->remove("Account/remember_password");
             }
             ContextHolder::instance()->setSelf(user);
+            // 登录状态进 Redis（不设过期时间，按 Redis 默认配置）。
+            // 写失败不影响登录：Redis 挂了仍然能正常进主界面。
+            QJsonObject session;
+            session[QStringLiteral("userId")] = user->id;
+            session[QStringLiteral("userName")] = user->userName;
+            session[QStringLiteral("nickName")] = user->nickName;
+            session[QStringLiteral("remark")] = user->remark;
+            session[QStringLiteral("loginTime")] =
+                QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            RedisCache::instance()->saveSession(user->id, session);
             emit sig_login_finished();
         });
 }

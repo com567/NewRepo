@@ -65,9 +65,24 @@ public:
 	bool delete_user_by_id(qint32 id, const QSqlDatabase& con = getConnection());
 
 	/*
+	 * 停用用户的完整流程（同一事务）：
+	 *   1. Taoist_temple_user.user_state = 0
+	 *   2. DELETE FROM role_user WHERE user_id = ?（清掉角色绑定）
+	 *   3. 清空 remark（回落普通用户，保证「分配」弹窗反映真实状态）
+	 * 任一步失败全回滚。上层 delete_user_by_id 应改调本方法，避免只改一张表。
+	 */
+	bool deleteUserWithRole(qint32 id, const QSqlDatabase& con = getConnection());
+
+	/*
 	 * 注销用户（用户自己的功能）：必须输入本人密码验证身份，通过后同样伪删除（user_state 置 0）。
 	 */
 	bool unsubscribe_user(qint32 id, const QString& password, const QSqlDatabase& con = getConnection());
+
+	/*
+	 * 注销完整流程（同一事务）：验密码 + user_state = 0 + 清 role_user + 清 remark。
+	 * 密码错 / 用户不存在 / 已注销都返回 false，不触碰关联表。
+	 */
+	bool unsubscribeUserWithRole(qint32 id, const QString& password, const QSqlDatabase& con = getConnection());
 
 };
 

@@ -344,6 +344,78 @@ bool MenuDao::DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 	return true;
 }
 
+bool MenuDao::insertMenuWithId(const std::shared_ptr<Menu>& menu, quint32 lo, quint32 hi,
+	const QSqlDatabase& con)
+{
+	if (!menu) {
+		return false;
+	}
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "MenuDao::insertMenuWithId transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 段内找第一个空洞 ID，和 insert 共用同一事务，杜绝并发重号。
+	// NextFreeId 在段位满时会抛异常，这里接住并回滚，不能让事务悬挂。
+	quint32 id = 0;
+	try {
+		id = NextFreeId(lo, hi, db);
+	}
+	catch (const std::exception&) {
+		db.rollback();
+		throw;
+	}
+	menu->function_id = id;
+	if (!insertMenu(menu, db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
+bool MenuDao::deleteMenuWithPairs(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
+{
+	if (!menu) {
+		return false;
+	}
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "MenuDao::deleteMenuWithPairs transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 先清所有角色对该菜单的授权对
+	QSqlQuery del(db);
+	if (!del.prepare(QStringLiteral("DELETE FROM role_menu WHERE menu_id = ?"))) {
+		db.rollback();
+		return false;
+	}
+	del.addBindValue(menu->function_id);
+	if (!del.exec()) {
+		qDebug() << "MenuDao::deleteMenuWithPairs del role_menu failed:" << del.lastError().text();
+		db.rollback();
+		return false;
+	}
+
+	// 2) 再删菜单本身
+	if (!DeleteMenu(menu, db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
 bool MenuDao::updateMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
 {
 	if (!menu)

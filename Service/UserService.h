@@ -53,7 +53,7 @@ public:
 
 
 private:
-	// 能看到多少条数据：超级管理员 5000，其他人 500
+	// 能看到多少条数据：超级管理员不限（INT_MAX），普通用户 500
 	int maxCount();
 	std::shared_ptr<UserDao> userService{ UserDao::instance() };
 };

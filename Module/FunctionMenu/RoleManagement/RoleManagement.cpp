@@ -211,8 +211,14 @@ RoleManagement::RoleManagement(QWidget* parent)
 	ui->RoleView->setColumnWidth(ColSort, 100);
 	ui->RoleView->setColumnWidth(ColState, 100);
 
+	// 多选状态筛选：正常 / 禁用。两个都勾（或都不勾）= 全部，走原来的分页查询。
+	ui->comboBox->setCheckableItems({
+		{ QStringLiteral("正常"), QStringLiteral("1") },
+		{ QStringLiteral("禁用"), QStringLiteral("0") },
+		});
+
 	connect(ui->searchbox, &QLineEdit::returnPressed, this, &RoleManagement::on_searchBtn_clicked);
-	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &RoleManagement::on_searchBtn_clicked);
+	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &RoleManagement::on_searchBtn_clicked);
 
 	m_pager = new PagingDevice(ui->pager);
 	m_pager->setPageSize(kPageSize);
@@ -278,18 +284,11 @@ void RoleManagement::reload()
 	m_keyword = ui->searchbox->text().trimmed();
 	m_state.clear();
 	m_roleName.clear();
-	switch (ui->comboBox->currentIndex()) {
-	case 1:
-		m_state = QStringLiteral("1");
-		break;
-	case 2:
-		m_state = QStringLiteral("0");
-		break;
-	case 3:
-		m_roleName = ContextHolder::superAdminRole();
-		break;
-	default:
-		break;
+	// 多选状态归并：只选一种才传单值给 SQL；两种都选或都不选 = 不过滤（全部）。
+	// 角色只有状态一个维度，SQL 条件接口够用，不必改分页架构。
+	const QSet<QString> states = ui->comboBox->checkedValues();
+	if (states.size() == 1) {
+		m_state = *states.constBegin();
 	}
 
 	//条件变了旧页缓存全部作废；总条数和当前页都在后台线程查
@@ -387,7 +386,7 @@ void RoleManagement::existingRoleKeys(QSet<QString>& names, QSet<QString>& keys)
 void RoleManagement::on_ResetBtn_clicked()
 {
 	ui->searchbox->clear();
-	ui->comboBox->setCurrentIndex(0);
+	ui->comboBox->clearChecked();
 	on_searchBtn_clicked();
 }
 

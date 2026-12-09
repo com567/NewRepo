@@ -93,7 +93,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QComboBox" name="comboBox">
+          <widget class="MultiSelectComboBox" name="comboBox">
            <property name="placeholderText">
             <string/>
            </property>
@@ -335,6 +335,13 @@ border:noce;
   </layout>
  </widget>
  <layoutdefault spacing="6" margin="11"/>
+ <customwidgets>
+  <customwidget>
+   <class>MultiSelectComboBox</class>
+   <extends>QComboBox</extends>
+   <header>Common/Widgets/ComboBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources>
   <include location="../../../Resource.qrc"/>
  </resources>

@@ -1,5 +1,7 @@
 #include "RoleMenuDao.h"
 #include "Dao/RoleDao.h"
+#include "Dao/RoleUserDao.h"
+#include "Dao/UserDao.h"
 
 #include <QDebug>
 #include <QSqlError>
@@ -237,6 +239,22 @@ bool RoleMenuDao::deleteRoleWithMenus(qint32 roleId, const QSqlDatabase& con)
 	if (!deletePairsOfRole(roleId, db)) {
 		db.rollback();
 		return false;
+	}
+
+	// 3) 三表联动：先记下受影响用户，删 role_user 绑定后把 remark 清空。
+	// remark 决定实际写权限，角色都删了还留着旧 remark 会导致权限悬空。
+	auto* userRoleDao = RoleUserDao::instance();
+	auto* userDao = UserDao::instance();
+	const QSet<qint32> affectedUsers = userRoleDao->userIdsOfRole(roleId, db);
+	if (!userRoleDao->deletePairsOfRole(roleId, db)) {
+		db.rollback();
+		return false;
+	}
+	for (qint32 userId : affectedUsers) {
+		if (!userDao || !userDao->modify_remark(userId, QString(), db)) {
+			db.rollback();
+			return false;
+		}
 	}
 
 	if (!db.commit()) {

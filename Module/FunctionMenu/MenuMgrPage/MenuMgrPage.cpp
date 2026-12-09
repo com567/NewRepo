@@ -13,17 +13,46 @@
 #include <QShowEvent>
 
 namespace {
-	// 单个菜单是否命中搜索条件：name 为空不过滤；is_frame -1 不过滤，0=内链，1=外链。
-	// 复用 MenuDao::SearchMenu 的口径（LIKE 名称 + is_frame 精确匹配）。
-	bool matchMenu(const std::shared_ptr<Menu>& menu, const QString& name, int is_frame)
+	// 多选筛选的每个 value 形如 "active:1" / "frame:0" / "perm:admin"。
+	// 同组（前缀相同）内是 OR：选了「正常+禁用」等于不筛状态；不同组之间是 AND。
+	struct MenuFilter {
+		QString name;
+		QSet<QString> values;   // 空集合 = 不过滤
+	};
+
+	bool inFilter(const MenuFilter& filter, const QString& prefix, const QString& actual)
+	{
+		// 收集该前缀下被勾选的实际值
+		QSet<QString> wanted;
+		for (const QString& v : filter.values) {
+			if (v.startsWith(prefix + QStringLiteral(":"))) {
+				wanted.insert(v.mid(prefix.size() + 1));
+			}
+		}
+		// 该组没有任何勾选 = 不筛；否则实际值必须在勾选集合里
+		return wanted.isEmpty() || wanted.contains(actual);
+	}
+
+	// 单个菜单是否命中：名称模糊 + 状态/权限/内外链多组 AND。
+	bool matchMenu(const std::shared_ptr<Menu>& menu, const MenuFilter& filter)
 	{
 		if (!menu) {
 			return false;
 		}
-		if (!name.isEmpty() && !menu->function_name.contains(name, Qt::CaseInsensitive)) {
+		if (!filter.name.isEmpty() && !menu->function_name.contains(filter.name, Qt::CaseInsensitive)) {
 			return false;
 		}
-		if ((is_frame == 0 || is_frame == 1) && menu->is_frame != is_frame) {
+		if (!inFilter(filter, QStringLiteral("active"), QString::number(menu->is_active))) {
+			return false;
+		}
+		if (!inFilter(filter, QStringLiteral("frame"), QString::number(menu->is_frame))) {
+			return false;
+		}
+		// perms：common / admin。库里 perms 可能是 "admin" 或自定义标识，
+		// 这里按「是否等于 admin」归类，其余都算 common，和角色授权口径一致。
+		const QString permGroup = (menu->perms == QStringLiteral("admin"))
+			? QStringLiteral("admin") : QStringLiteral("common");
+		if (!inFilter(filter, QStringLiteral("perm"), permGroup)) {
 			return false;
 		}
 		return true;
@@ -32,7 +61,7 @@ namespace {
 	// 从内存全量树里过滤：命中节点 + 其所有祖先都保留（复刻 MenuService::SearchMenu
 	// 的「补祖先再拼树」语义），未命中且子孙也没命中的分支整枝丢弃。纯内存，不查库。
 	// 用浅拷贝节点承载过滤后的 children，绝不修改 m_allMenus 里共享的真实树。
-	bool filterSubtree(const std::shared_ptr<Menu>& menu, const QString& name, int is_frame,
+	bool filterSubtree(const std::shared_ptr<Menu>& menu, const MenuFilter& filter,
 		QList<std::shared_ptr<Menu>>& out)
 	{
 		if (!menu) {
@@ -41,9 +70,9 @@ namespace {
 		QList<std::shared_ptr<Menu>> keptChildren;
 		bool childHit = false;
 		for (const auto& child : menu->children) {
-			childHit = filterSubtree(child, name, is_frame, keptChildren) || childHit;
+			childHit = filterSubtree(child, filter, keptChildren) || childHit;
 		}
-		const bool selfHit = matchMenu(menu, name, is_frame);
+		const bool selfHit = matchMenu(menu, filter);
 		if (!selfHit && !childHit) {
 			return false;
 		}
@@ -151,10 +180,19 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		}
 		});
 
-	//搜索框回车、切换筛选下拉时自动查询，不必每次都点搜索按钮
-	connect(ui->searchbox, &QLineEdit::returnPressed, this, &MenuMgrPage::on_searchBtn_clicked);
-	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &MenuMgrPage::on_searchBtn_clicked);
+	// 多选筛选框：状态（正常/禁用）、权限（common/admin）、内外链，同组 OR 跨组 AND
+	ui->comboBox->setCheckableItems({
+		{ QStringLiteral("正常"), QStringLiteral("active:1") },
+		{ QStringLiteral("禁用"), QStringLiteral("active:0") },
+		{ QStringLiteral("common"), QStringLiteral("perm:common") },
+		{ QStringLiteral("admin"), QStringLiteral("perm:admin") },
+		{ QStringLiteral("内链"), QStringLiteral("frame:0") },
+		{ QStringLiteral("外链"), QStringLiteral("frame:1") },
+		});
 
+	//搜索框回车、勾选筛选变化时自动查询，不必每次都点搜索按钮
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, &MenuMgrPage::on_searchBtn_clicked);
+	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &MenuMgrPage::on_searchBtn_clicked);
 }
 
 MenuMgrPage::~MenuMgrPage()
@@ -256,13 +294,14 @@ void MenuMgrPage::on_searchBtn_clicked()
 		m_model->removeRows(0, m_model->rowCount());
 	}
 
-	// 搜索框和筛选栏同时生效：全部=-1(不过滤)，内链=0，外链=1
-	const QString text = ui->searchbox->text().trimmed();
-	const int is_frame = ui->comboBox->currentIndex() - 1;
+	// 搜索框 + 多选筛选纯内存组合，不发任何 query
+	MenuFilter filter;
+	filter.name = ui->searchbox->text().trimmed();
+	filter.values = ui->comboBox->checkedValues();
 
 	QList<std::shared_ptr<Menu>> hits;
 	for (const auto& menu : m_allMenus) {
-		filterSubtree(menu, text, is_frame, hits);
+		filterSubtree(menu, filter, hits);
 	}
 	for (const auto& menu : hits) {
 		auto item = GetMenuItem(menu);
@@ -355,8 +394,8 @@ void MenuMgrPage::openEditDlg(const std::shared_ptr<Menu>& menu)
 void MenuMgrPage::on_ResetBtn_clicked()
 {
 	ui->searchbox->clear();
-	ui->comboBox->setCurrentIndex(0);
-	//若下拉本来就在"全部"，不会触发 currentIndexChanged，这里补一次刷新
+	ui->comboBox->clearChecked();
+	// clearChecked 不发信号，这里补一次刷新
 	on_searchBtn_clicked();
 }
 

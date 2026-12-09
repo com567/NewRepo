@@ -30,5 +30,22 @@ public:
 	bool updateMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());
 	bool DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());
 
+	/*
+	 * 新增菜单完整流程（同一事务）：事务内先按段位算出下一个空闲 ID 再插入。
+	 * 把 NextFreeId 和 insert 放进同一事务，避免两个并发新增拿到同一个 ID。
+	 * 成功后 menu->function_id 被回填为实际写入的 ID。
+	 */
+	bool insertMenuWithId(const std::shared_ptr<Menu>& menu, quint32 lo, quint32 hi,
+		const QSqlDatabase& con = getConnection());
+
+	/*
+	 * 删除菜单完整流程（同一事务）：
+	 *   1. DELETE FROM role_menu WHERE menu_id = ?，清掉所有角色对该菜单的授权
+	 *   2. DELETE FROM Function_menu WHERE function_id = ?
+	 * 不清 role_menu 的话，菜单 ID 被 NextFreeId 回收复用后，旧角色会意外获得新菜单权限。
+	 */
+	bool deleteMenuWithPairs(const std::shared_ptr<Menu>& menu,
+		const QSqlDatabase& con = getConnection());
+
 };
 

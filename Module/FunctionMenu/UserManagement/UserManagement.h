@@ -7,6 +7,7 @@
 #include <QWidget>
 #include <QPointer>
 #include <QHash>
+#include <QSet>
 #include <memory>
 
 class UserAddDlg;
@@ -52,24 +53,25 @@ private:
     bool m_descending{false};
     bool m_batchSelectMode{false};
 
-    //最近一次查询的条件：翻页、排序翻转时按它重查数据
+    // 搜索/筛选/排序条件：keyword 模糊，其余是 MultiSelectComboBox 的多选 value。
+    // 同组（gender/role/state）内 OR，跨组 AND，与菜单页口径一致。
     QString m_keyword;
-    QString m_gender;
-    QString m_remark;
+    QSet<QString> m_filters;
 
-    //翻过的页数据留在内存里，跳转时直接命中、不查库；
-    //条件或排序一变就整体清空，保证缓存不会过期
-    QHash<int, QList<std::shared_ptr<User>>> m_pageCache;
+    // 全量用户常驻内存（唯一查库点：进页 / 增删改后刷新），搜索/筛选/分页全在内存做。
+    // 三个维度多选组合用单条 SQL 表达不了，且项目铁律是「能内存查就不查库」。
+    QList<std::shared_ptr<User>> m_allUsers;
+    QList<std::shared_ptr<User>> m_filteredUsers;  // 当前条件下的有序结果
 
-    // 搜索/翻页会连发多个异步查询，只接受最后一次的结果
+    // 搜索/翻页会连发多个异步加载，只接受最后一次的结果
     AsyncDb::Serial m_querySerial;
 
-    //按当前搜索条件重查总条数并加载当前页（搜索/重置/删除后调用）
+    // 加载全量用户（进页 / 增删改后调用），完成后重跑内存过滤
     void reload();
-    //分页器 pageChanged 信号的槽：带一个新代次请求指定页
+    // 纯内存：按 m_keyword + m_filters 过滤 + 排序，刷新分页器并填当前页
+    void applyFilterAndFill();
+    //分页器 pageChanged 信号的槽：从内存结果里取指定页
     void loadPage(int page);
-    //缓存命中直接填模型；未命中后台查库，结果回来仍只填当前代次
-    void requestPage(int page, quint64 token);
     void setBatchSelectMode(bool enabled);
 
     int Default_line_Height{25};

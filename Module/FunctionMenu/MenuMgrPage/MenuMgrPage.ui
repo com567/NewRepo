@@ -93,7 +93,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QComboBox" name="comboBox">
+          <widget class="MultiSelectComboBox" name="comboBox">
            <property name="placeholderText">
             <string/>
            </property>
@@ -245,6 +245,11 @@ color: rgb(255, 255, 255);</string>
    <class>IconButton</class>
    <extends>QPushButton</extends>
    <header>Common/Widgets/IconButton/IconButton.h</header>
+  </customwidget>
+  <customwidget>
+   <class>MultiSelectComboBox</class>
+   <extends>QComboBox</extends>
+   <header>Common/Widgets/ComboBox.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

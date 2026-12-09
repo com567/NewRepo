@@ -56,6 +56,7 @@ public:
 		const QSet<qint32>& toAdd, const QSet<qint32>& toRemove);
 
 private:
+	// 超级管理员不限（INT_MAX），普通用户 500
 	int maxCount();
 	QString currentActor() const;
 

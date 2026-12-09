@@ -21,6 +21,12 @@ std::shared_ptr<User> ContextHolder::getSelf() const
 	return m_user;
 }
 
+void ContextHolder::clearSelf()
+{
+	m_user.reset();
+	is_super_admin = false;
+}
+
 
 
 QString ContextHolder::superAdminRole()

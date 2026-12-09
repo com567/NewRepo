@@ -1,12 +1,44 @@
 #include "Common/Constants/UserConstant.hpp"
+#include "Common/Redis/CacheCodec.hpp"
+#include "Common/Redis/RedisCache.h"
 #include "Common/Utils/StringUtils.h"
 #include "ContextHolder.h"
 #include "MenuService.h"
+#include <QJsonDocument>
 #include <QSet>
+#include <functional>
+
+namespace {
+
+QList<std::shared_ptr<Menu>> cachedMenus(const QString& key,
+	std::function<QList<std::shared_ptr<Menu>>()> load)
+{
+	QJsonDocument doc;
+	if (RedisCache::instance()->getJson(key, doc) && doc.isArray()) {
+		return CacheCodec::menusFromJson(doc.array());
+	}
+	auto menus = load();
+	RedisCache::instance()->setJson(key, QJsonDocument(CacheCodec::menusToJson(menus)));
+	return menus;
+}
+
+QList<std::shared_ptr<RouterVo>> cachedRouters(const QString& key,
+	std::function<QList<std::shared_ptr<RouterVo>>()> load)
+{
+	QJsonDocument doc;
+	if (RedisCache::instance()->getJson(key, doc) && doc.isArray()) {
+		return CacheCodec::routersFromJson(doc.array());
+	}
+	auto routers = load();
+	RedisCache::instance()->setJson(key, QJsonDocument(CacheCodec::routersToJson(routers)));
+	return routers;
+}
+
+}   // namespace
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuList()
 {
-	return MenuDao::instance()->GetMenuList();
+	return cachedMenus(CacheCodec::keyMenuList(), [] { return MenuDao::instance()->GetMenuList(); });
 }
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuListByUserId(const std::shared_ptr<Menu>& menu, const QString& userId)
@@ -21,13 +53,15 @@ QList<std::shared_ptr<Menu>> MenuService::GetAssignableMenuList(const QString& r
 
 QList<std::shared_ptr<Menu>> MenuService::GetAllMenus()
 {
-	return MenuDao::instance()->GetMenuTree();
+	return cachedMenus(CacheCodec::keyMenuAll(), [] { return MenuDao::instance()->GetMenuTree(); });
 }
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuTree()
 {
-	auto menus = MenuDao::instance()->GetMenuList();
-	return setChild(menus, 0);
+	return cachedMenus(CacheCodec::keyMenuTree(), [this] {
+		auto menus = MenuDao::instance()->GetMenuList();
+		return setChild(menus, 0);
+	});
 }
 
 QList<std::shared_ptr<Menu>> MenuService::GetMenuTree(const std::shared_ptr<Menu>& menu)
@@ -115,8 +149,10 @@ bool MenuService::insertMenu(const std::shared_ptr<Menu>& menu)
 			hi = UserConstant::ID_RANGE_LEVEL3_MAX;
 		}
 	}
-	menu->function_id = MenuDao::instance()->NextFreeId(lo, hi);
-	return MenuDao::instance()->insertMenu(menu);
+	// 算 ID + 插入放进同一事务，避免并发重号；role_menu 不涉及（新菜单还没被授权）
+	const bool ok = MenuDao::instance()->insertMenuWithId(menu, lo, hi);
+	if (ok) RedisCache::instance()->invalidateMenus();
+	return ok;
 }
 
 bool MenuService::DeleteMenu(const std::shared_ptr<Menu>& menu)
@@ -130,7 +166,10 @@ bool MenuService::DeleteMenu(const std::shared_ptr<Menu>& menu)
 	if (menu->children.size() > 0) {
 		return false;
 	}
-	return MenuDao::instance()->DeleteMenu(menu);
+	// 删菜单同事务清 role_menu，防止 ID 回收复用后旧角色意外获得新菜单权限
+	const bool ok = MenuDao::instance()->deleteMenuWithPairs(menu);
+	if (ok) RedisCache::instance()->invalidateMenus();
+	return ok;
 }
 
 //判断 target 是否在 subtree 内（含 subtree 自己）
@@ -168,13 +207,18 @@ bool MenuService::updateMenu(const std::shared_ptr<Menu>& menu)
 	if (auto same = NameSearch(menu->function_name); same && same->function_id != menu->function_id) {
 		throw std::runtime_error("菜单名称已存在");
 	}
-	return MenuDao::instance()->updateMenu(menu);
+	const bool ok = MenuDao::instance()->updateMenu(menu);
+	if (ok) RedisCache::instance()->invalidateMenus();
+	return ok;
 }
 
 QList<std::shared_ptr<RouterVo>> MenuService::GetRoutersByUserId(const QString& userId)
 {
-	auto menus = MenuDao::instance()->GetMenuListByUserId(nullptr, userId);
-	return BuildMenus(setChild(menus, 0));
+	const qint32 numericId = userId.toInt();
+	return cachedRouters(CacheCodec::keyRouters(numericId), [this, userId] {
+		auto menus = MenuDao::instance()->GetMenuListByUserId(nullptr, userId);
+		return BuildMenus(setChild(menus, 0));
+	});
 }
 
 QList<std::shared_ptr<RouterVo>> MenuService::GetRouters()

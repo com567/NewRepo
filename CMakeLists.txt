@@ -22,6 +22,12 @@ find_package(Qt${QT_VERSION_MAJOR}
 )
 qt_standard_project_setup()
 
+# redis-plus-plus + hiredis：D:\md\redis\install 下已编译好的 x64 静态库，
+# 用静态版 redis++_static 避免随 exe 部署 redis++.dll。
+list(APPEND CMAKE_PREFIX_PATH "D:/md/redis/install")
+find_package(hiredis CONFIG REQUIRED)
+find_package(redis++ CONFIG REQUIRED)
+
 set(PROJECT_SOURCES
     main.cpp
     Resource.qrc
@@ -131,6 +137,10 @@ set(PROJECT_SOURCES
     Common/Utils/Utils.h
     Common/Utils/Utils.cpp
 
+    Common/Redis/RedisCache.h
+    Common/Redis/RedisCache.cpp
+    Common/Redis/CacheCodec.hpp
+
     Common/Config/Config.h
     Common/Config/Config.cpp
 
@@ -181,5 +191,6 @@ target_link_libraries(${PROJECT_NAME}
         Qt::Gui
         Qt::Sql
         Qt::Widgets
+        redis++::redis++_static
 )
 

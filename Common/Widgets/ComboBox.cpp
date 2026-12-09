@@ -1,7 +1,26 @@
 #include "ComboBox.h"
 #include <QHeaderView>
 #include <QMouseEvent>
+#include <QStyledItemDelegate>
 #include <QTreeView>
+
+namespace {
+	// 下拉项高度固定 35px。仅在 showPopup 里累加总高不会改变每行实际高度，
+	// 必须由 delegate 的 sizeHint 固定，QTreeView 才会按 35px 排布每一行。
+	class FixedHeightItemDelegate : public QStyledItemDelegate
+	{
+	public:
+		explicit FixedHeightItemDelegate(QObject* parent = nullptr)
+			: QStyledItemDelegate(parent) {}
+
+		QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+		{
+			QSize hint = QStyledItemDelegate::sizeHint(option, index);
+			hint.setHeight(35);
+			return hint;
+		}
+	};
+}
 
 
 ComboBox::ComboBox(QWidget *parent)
@@ -11,6 +30,8 @@ ComboBox::ComboBox(QWidget *parent)
 	auto view=new QTreeView;
 	view->header()->hide();
 	view->setUniformRowHeights(true);
+	// 固定每个下拉项高度 35px（含多选筛选框的勾选行）
+	view->setItemDelegate(new FixedHeightItemDelegate(view));
 	QComboBox::setView(view);
 	if(view)
 		view->viewport()->installEventFilter(this);
@@ -89,11 +110,8 @@ void ComboBox::showPopup()
 	int totalNodes = countAllNodes(model, QModelIndex());
 	if (totalNodes <= 0) return;
 
-	// 每行高度，sizeHintForRow(0) 在 uniformRowHeights 为 true 时可用
-	int rowH = tv->sizeHintForRow(0);
-	if (rowH <= 0) {
-		rowH = tv->fontMetrics().height() + 4;
-	}
+	// 每行高度固定 35px（与 FixedHeightItemDelegate 一致）
+	const int rowH = 35;
 
 	int headerH = tv->isHeaderHidden() ? 0 : tv->header()->height();
 	int desiredHeight = headerH + totalNodes * rowH;
@@ -107,6 +125,19 @@ void ComboBox::showPopup()
 	if (auto frame = findChild<QFrame*>()) {
 		frame->setMinimumHeight(desiredHeight);
 	}
+
+	// 下拉列表最小宽度 180px：在水平布局里 combobox 会被压窄，
+	// popup 默认跟着控件宽度走，导致「教职员工/超级管理员」等选项文本显示不全。
+	// 与高度同口径在 showPopup 里统一设，三个页面的筛选框一次生效。
+	constexpr int minPopupWidth = 180;
+	tv->setMinimumWidth(minPopupWidth);
+	if (auto frame = findChild<QFrame*>()) {
+		frame->setMinimumWidth(minPopupWidth);
+		// Qt 定位 popup 时可能只按 sizeHint 给宽度，这里兜底拉宽到 180
+		if (frame->width() < minPopupWidth) {
+			frame->resize(minPopupWidth, frame->height());
+		}
+	}
 }
 
 void ComboBox::hidePopup()
@@ -115,3 +146,154 @@ void ComboBox::hidePopup()
 		QComboBox::hidePopup();
 }
 
+
+// ==================== MultiSelectComboBox ====================
+
+#include <QStandardItemModel>
+#include <QMouseEvent>
+#include <QTreeView>
+
+MultiSelectComboBox::MultiSelectComboBox(QWidget* parent)
+	: ComboBox(parent)
+	, m_checkModel(new QStandardItemModel(this))
+{
+	setModel(m_checkModel);
+	// 显示区永远跟着第 0 行（摘要行），不让勾选操作改变它
+	setCurrentIndex(0);
+}
+
+MultiSelectComboBox::~MultiSelectComboBox() = default;
+
+void MultiSelectComboBox::setCheckableItems(const QList<QPair<QString, QString>>& items)
+{
+	m_checkModel->clear();
+
+	// 第 0 行：全部代理项。不可勾选，点它清空全部选择。
+	auto* allItem = new QStandardItem(QStringLiteral("全部"));
+	allItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+	allItem->setData(QString(), Qt::UserRole + 1);
+	m_checkModel->appendRow(allItem);
+
+	for (const auto& item : items) {
+		auto* checkItem = new QStandardItem(item.first);
+		checkItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+		checkItem->setCheckState(Qt::Unchecked);
+		checkItem->setData(item.second, Qt::UserRole + 1);
+		m_checkModel->appendRow(checkItem);
+	}
+	refreshDisplay();
+}
+
+QSet<QString> MultiSelectComboBox::checkedValues() const
+{
+	QSet<QString> values;
+	for (int row = 1; row < m_checkModel->rowCount(); ++row) {
+		QStandardItem* item = m_checkModel->item(row);
+		if (item && item->checkState() == Qt::Checked) {
+			const QString value = item->data(Qt::UserRole + 1).toString();
+			if (!value.isEmpty()) {
+				values.insert(value);
+			}
+		}
+	}
+	return values;
+}
+
+QStringList MultiSelectComboBox::checkedTexts() const
+{
+	QStringList texts;
+	for (int row = 1; row < m_checkModel->rowCount(); ++row) {
+		QStandardItem* item = m_checkModel->item(row);
+		if (item && item->checkState() == Qt::Checked) {
+			texts.append(item->text());
+		}
+	}
+	return texts;
+}
+
+int MultiSelectComboBox::checkedCount() const
+{
+	return checkedValues().size();
+}
+
+bool MultiSelectComboBox::isCheckedAll() const
+{
+	return checkedCount() == 0;
+}
+
+void MultiSelectComboBox::setCheckedValues(const QSet<QString>& values)
+{
+	for (int row = 1; row < m_checkModel->rowCount(); ++row) {
+		QStandardItem* item = m_checkModel->item(row);
+		if (!item) {
+			continue;
+		}
+		const QString value = item->data(Qt::UserRole + 1).toString();
+		item->setCheckState(values.contains(value) ? Qt::Checked : Qt::Unchecked);
+	}
+	refreshDisplay();
+}
+
+void MultiSelectComboBox::clearChecked()
+{
+	setCheckedValues({});
+}
+
+void MultiSelectComboBox::refreshDisplay()
+{
+	QStandardItem* allItem = m_checkModel->item(0);
+	if (!allItem) {
+		return;
+	}
+	const QStringList texts = checkedTexts();
+	if (texts.isEmpty()) {
+		allItem->setText(QStringLiteral("全部"));
+	}
+	else if (texts.size() == 1) {
+		allItem->setText(texts.first());
+	}
+	else {
+		allItem->setText(QStringLiteral("已选%1项").arg(texts.size()));
+	}
+	// 显示区锁回第 0 行；用 blockSignals 防止 currentIndexChanged 误触发页面重查
+	const bool blocked = blockSignals(true);
+	setCurrentIndex(0);
+	blockSignals(blocked);
+}
+
+void MultiSelectComboBox::toggleAt(const QModelIndex& index)
+{
+	if (!index.isValid() || index.row() <= 0) {
+		// 点「全部」行 = 清空
+		clearChecked();
+		emit checkedChanged();
+		return;
+	}
+	QStandardItem* item = m_checkModel->item(index.row(), 0);
+	if (!item) {
+		return;
+	}
+	item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+	refreshDisplay();
+	emit checkedChanged();
+}
+
+bool MultiSelectComboBox::eventFilter(QObject* watched, QEvent* event)
+{
+	// 只接管 popup 里 view 的鼠标释放：切换勾选后吞掉事件，
+	// 防止 QComboBox 默认行为把该行设为 currentIndex 并关闭 popup。
+	if (watched == view()->viewport() && event->type() == QEvent::MouseButtonRelease) {
+		auto* tv = qobject_cast<QTreeView*>(view());
+		auto* mouseEvent = static_cast<QMouseEvent*>(event);
+		if (tv && mouseEvent && mouseEvent->button() == Qt::LeftButton) {
+			QModelIndex idx = tv->indexAt(mouseEvent->pos());
+			if (idx.isValid()) {
+				toggleAt(idx);
+			}
+		}
+		// 不调基类：基类会依据点击位置放开 m_isAllowedToHidePopup。
+		// 多选场景需要 popup 一直开着，保持隐藏状态。
+		return true;
+	}
+	return ComboBox::eventFilter(watched, event);
+}

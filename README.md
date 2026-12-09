@@ -29,6 +29,7 @@
 | UI 框架 | Qt 6 Widgets，链接 `Qt::Core / Gui / Sql / Widgets` |
 | 构建系统 | CMake ≥ 3.16 + `qt_add_executable`，AUTOUIC / AUTOMOC / AUTORCC |
 | 数据库 | MySQL，`QMYSQL` 驱动；两张业务表 `Taoist_temple_user`、`Function_menu` |
+| 缓存 | Redis（redis-plus-plus 静态链接），缓存管理端列表数据、路由与登录会话；不可用时自动降级为 MySQL 直查 |
 | 界面描述 | `.ui` XML（uic 生成 `ui_*.h`）+ `.qrc` 资源 + 一份全局 `style.css` |
 | 设计模式 | CRTP 单例（`Singleton<T>`）、分层 Service/Dao、Qt 信号槽、Model/View + 自定义委托 |
 | 会话与权限 | `ContextHolder` 全局单例，普通用户在管理模块只读、导航菜单也按角色过滤，超管才可写并可看全部菜单 |
@@ -79,8 +80,18 @@ Qt 默认不带 MySQL 驱动，需要自行编译（原 README 记录的步骤�
 ### 2.4 数据库与配置
 
 - 连接参数在 `Dao/SqlConnection.hpp` 的 `getConnection()` 中**硬编码**（host / port / 库名 / 账号 / 明文口令），各 Dao 方法以 `const QSqlDatabase& con = getConnection()` 作为尾参默认值。测试 DAO 逻辑时显式传入 `QSQLITE :memory:` 连接即可绕开远程 MySQL。
-- `config.ini` 只有 `[app] profile=...`，指定头像文件目录，由 `Config` 封装 `QSettings` 读写。
+- `config.ini` 的 `[app] profile` 指定头像文件目录；`[redis]` 段控制缓存：`enabled` / `host` / `port` / `password` / `ttl`（列表缓存秒数，0=不过期），由 `Config` 封装 `QSettings` 读写。登录会话按 Redis 默认配置不设过期时间，与 `ttl` 无关。
 - `Resource.qrc` 登记 27 项资源（图标 / 验证码底图 / `qss/style.css` / `transparent.png`），访问前缀为 `:/Resources/...`；`main.cpp` 启动时读 `:/Resources/qss/style.css` 设为全局样式表。`Resources/` 下另有若干未登记进 qrc 的图片（`avatar.jpg`、`home.svg`、`tsetMsg.webp` 等）。
+
+### 2.5 Redis 缓存层
+
+- 依赖：hiredis + redis-plus-plus 已编译在 `D:\md\redis\install`（x64，Debug/Release 都装了）。`CMakeLists.txt` 加 `CMAKE_PREFIX_PATH=D:/md/redis/install` 后 `find_package(hiredis/redis++ CONFIG REQUIRED)`，**链接 `redis++::redis++_static`**（静态版，exe 不用带 `redis++.dll`）。换机器先按 `D:\md\redis\rebuild_x64.bat` 重编这套库。
+- `Common/Redis/RedisCache.h/.cpp` 是进程级单例，内部持有一个线程安全的 `sw::redis::Redis`（自带连接池，size=4）。**redis++ 头文件只在 .cpp 里 include**，避免污染全项目 TU（本项目改 `.h` 会触发全量重编）。
+- `Common/Redis/CacheCodec.hpp` 负责 key 生成与实体 JSON 编解码：`User` / `Role` / `Menu`（递归 children）/ `RouterVo`（递归 children + meta）。key 统一前缀 `hdysm:v1:<空间>:<参数hash>`，参数里空格/中文经 MD5 变成合法 key。注意 `MetaVo` 反序列化必须默认构造后直接赋值，不能走 `MetaVo(title, link)` 构造（它会把 link 再补一次 `/`）。
+- **铁律：Redis 只是加速，不是依赖。** 构造时 ping 失败、get/set/del 抛异常、JSON 解析失败，全部退回"当 miss 走 MySQL"，业务层完全无感：Redis 挂掉 = 每次都 miss = 等同于引入缓存之前的行为。`enabled=false` 可一刀切关掉。
+- 缓存范围：`UserService` 的 `UserList / search_users / search_users_page / search_users_count`、`RoleService` 的 `search_roles_page / count`、`MenuService` 的 `GetMenuList / GetAllMenus / GetMenuTree / GetRoutersByUserId`。查询条件（含 `maxCount()`）参与 key，避免超管与普通用户互相看到对方的缓存。
+- 失效：写操作成功后按命名空间 `SCAN + DEL`（不用 `KEYS`，避免阻塞 Redis）。`invalidateUsers()` / `invalidateRoles()` 会连 `router:` 一起清（角色或权限变了导航必须重算），`invalidateMenus()` 清 `menu:` + `router:`。列表缓存有 TTL 兜底（默认 300s），防某个写路径漏失效导致永久脏读。
+- 登录会话：`LoginPage` 登录成功后 `saveSession(userId, {userId,userName,nickName,remark,loginTime})`，按 Redis 默认配置**不设过期**；`MainWindow` 退出登录时 `clearSelf()` + `clearSession()`，顺带修掉了原来"退出后 ContextHolder 仍留着上个账号"的遗留问题。
 
 ---
 
@@ -296,9 +307,9 @@ HdyStudentManager/
 
 | 类 / 函数 | 基类 | 文件 | 职责 |
 | --- | --- | --- | --- |
-| `UserService` | `Singleton<UserService>` | `Service/UserService.*` | 用户查询/分页/登录页注册/管理端新增/改密/个人资料修改/注销/停用/编辑；校验、敏感词约束与权限兜底 |
+| `UserService` | `Singleton<UserService>` | `Service/UserService.*` | 用户查询/分页（超管不限条数，普通用户 500）/登录页注册/管理端新增/改密/个人资料修改/注销/停用/编辑；校验、敏感词约束与权限兜底 |
 | `MenuService` | `Singleton<MenuService>` | `Service/MenuService.*` | 菜单树组装、`Menu → RouterVo` 转换、增删改校验 |
-| `RoleService` | `Singleton<RoleService>` | `Service/RoleService.*` | 角色查询/新增/修改/停用；唯一性校验、内置超管角色保护、写操作超管兜底 |
+| `RoleService` | `Singleton<RoleService>` | `Service/RoleService.*` | 角色查询/分页（超管不限条数，普通用户 500）/新增/修改/停用；唯一性校验、内置超管角色保护、写操作超管兜底 |
 | `UserDao` | `Singleton<UserDao>` | `Dao/UserDao.*` | 用户表全部 SQL |
 | `MenuDao` | `Singleton<MenuDao>` | `Dao/MenuDao.*` | 菜单表全部 SQL、`NextFreeId` 分配 ID |
 | `RoleDao` | `Singleton<RoleDao>` | `Dao/RoleDao.*` | 角色表 SQL；表名 `` `role` `` 是 MySQL 关键字，手写参数化 SQL（不走 `SqlBuilder`）。`role_menu` 接口保留为兼容委托 |
@@ -598,7 +609,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 
 ### 6.5 单例清单
 
-继承 `Singleton<T>` 的 11 个类：`ContextHolder`、`UserDao`、`MenuDao`、`RoleDao`、`RoleMenuDao`、`RoleUserDao`、`UserService`、`MenuService`、`RoleService`、`Coating`、`NotifyTipManager`。
+继承 `Singleton<T>` 的 12 个类：`ContextHolder`、`UserDao`、`MenuDao`、`RoleDao`、`RoleMenuDao`、`RoleUserDao`、`UserService`、`MenuService`、`RoleService`、`Coating`、`NotifyTipManager`、`RedisCache`。
 `Config::instance()` 是另一套实现（返回新的 `unique_ptr`，每次新建）；`UserService` 用 `shared_ptr<UserDao>` 接管单例裸指针，因两者同为单例、进程内不析构，目前不会触发 delete，但属于口径不一致的隐患。
 
 ---

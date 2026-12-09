@@ -24,6 +24,7 @@
 #include <QHBoxLayout>
 #include <QPainter>
 #include <QStyle>
+#include <algorithm>
 
 namespace {
 	constexpr int kPageSize = 10;
@@ -189,7 +190,7 @@ UserManagement::UserManagement(QWidget* parent)
 							result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
 							result.message);
 						if (result.ok) {
-							on_searchBtn_clicked();
+							reload();   // 删除改了库，重新拉全量
 						}
 					});
 				});
@@ -243,9 +244,21 @@ UserManagement::UserManagement(QWidget* parent)
 		}
 		});
 
-	// 搜索框回车、切换筛选条件时自动查询，不用每次都点搜索按钮
+	// 三维多选筛选：性别 / 角色 / 状态。同组 OR，跨组 AND。
+	// 例：勾「正常 + 男 + 教职员工」= 只看正常的男性教职员工。
+	ui->comboBox->setCheckableItems({
+		{ QStringLiteral("男"), QStringLiteral("gender:1") },
+		{ QStringLiteral("女"), QStringLiteral("gender:2") },
+		{ QStringLiteral("超级管理员"), QStringLiteral("role:admin") },
+		{ QStringLiteral("教职员工"), QStringLiteral("role:teacher") },
+		{ QStringLiteral("普通用户"), QStringLiteral("role:common") },
+		{ QStringLiteral("正常"), QStringLiteral("state:1") },
+		{ QStringLiteral("禁用"), QStringLiteral("state:0") },
+		});
+
+	// 搜索框回车、勾选筛选变化时立即内存过滤，不用点搜索按钮也不查库
 	connect(ui->searchbox, &QLineEdit::returnPressed, this, &UserManagement::on_searchBtn_clicked);
-	connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &UserManagement::on_searchBtn_clicked);
+	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &UserManagement::on_searchBtn_clicked);
 
 	//分页器：放进 .ui 里 FooterBar 的 pager 占位框，翻页信号直接切对应页数据
 	m_pager = new PagingDevice(ui->pager);
@@ -305,99 +318,111 @@ static QList<QStandardItem*> GetUserItem(const std::shared_ptr<User>& user)
 
 void UserManagement::on_searchBtn_clicked()
 {
-    reload();
+    // 搜索框 / 勾选筛选：纯内存过滤，不查库
+    applyFilterAndFill();
 }
 
 void UserManagement::reload()
 {
-    //记录本次查询条件：翻页和排序翻转都按它重查，缓存失效后数据仍一致
-    m_keyword = ui->searchbox->text().trimmed();
-    m_gender.clear();
-    m_remark.clear();
-    switch (ui->comboBox->currentIndex()) {
-    case 1:
-        m_gender = QStringLiteral("男");
-        break;
-    case 2:
-        m_gender = QStringLiteral("女");
-        break;
-    case 3:
-        m_remark = ContextHolder::superAdminRole();
-        break;
-    default:
-        break;
-    }
-
-    //条件变了旧页缓存全部作废；总条数和当前页都在后台线程查
-    m_pageCache.clear();
+    // 唯一的查库点：进页 / 增删改成功后拉全量。搜索/筛选/翻页都只用这份内存数据。
     const quint64 token = m_querySerial.next();
-    AsyncDb::query<qint64>(this,
-        [keyword = m_keyword, gender = m_gender, remark = m_remark]() {
-            return UserService::instance()->search_users_count(keyword, gender, remark);
-        },
-        [this, token](const AsyncQueryResult<qint64>& result) {
+    AsyncDb::query<QList<std::shared_ptr<User>>>(this,
+        []() { return UserService::instance()->UserList(); },
+        [this, token](const AsyncQueryResult<QList<std::shared_ptr<User>>>& result) {
             if (!m_querySerial.isCurrent(token)) {
                 return;
             }
             if (!result.ok) {
                 NotifyTipManager::instance()->addNotifyTip(
-                    NotifyTipBox::IconType::Error, "查询用户失败");
+                    NotifyTipBox::IconType::Error, "加载用户失败");
                 return;
             }
-            m_pager->setTotalCount(result.value);
-            requestPage(m_pager->currentPage(), token);
+            m_allUsers = result.value;
+            applyFilterAndFill();
         });
+}
+
+namespace {
+    // 从多选 value 里取指定组（前缀）的勾选值；同组内是 OR，没有勾选 = 该组不筛
+    QSet<QString> filterGroup(const QSet<QString>& filters, const QString& prefix)
+    {
+        QSet<QString> out;
+        for (const QString& v : filters) {
+            if (v.startsWith(prefix + QStringLiteral(":"))) {
+                out.insert(v.mid(prefix.size() + 1));
+            }
+        }
+        return out;
+    }
+
+    // 用户的角色归类：remark 存的是角色名，和 ContextHolder 的字面量口径一致
+    QString userRoleGroup(const std::shared_ptr<User>& user)
+    {
+        if (ContextHolder::isSuperAdminRole(user->remark)) {
+            return QStringLiteral("admin");
+        }
+        if (ContextHolder::isTeacherRole(user->remark)) {
+            return QStringLiteral("teacher");
+        }
+        return QStringLiteral("common");
+    }
+}
+
+void UserManagement::applyFilterAndFill()
+{
+    m_keyword = ui->searchbox->text().trimmed();
+    m_filters = ui->comboBox->checkedValues();
+
+    const QSet<QString> genders = filterGroup(m_filters, QStringLiteral("gender"));
+    const QSet<QString> roles = filterGroup(m_filters, QStringLiteral("role"));
+    const QSet<QString> states = filterGroup(m_filters, QStringLiteral("state"));
+
+    m_filteredUsers.clear();
+    for (const auto& user : m_allUsers) {
+        if (!user) {
+            continue;
+        }
+        if (!m_keyword.isEmpty()
+            && !user->userName.contains(m_keyword, Qt::CaseInsensitive)
+            && !user->nickName.contains(m_keyword, Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!genders.isEmpty() && !genders.contains(QString::number(user->gender))) {
+            continue;
+        }
+        if (!roles.isEmpty() && !roles.contains(userRoleGroup(user))) {
+            continue;
+        }
+        if (!states.isEmpty() && !states.contains(QString::number(user->user_state))) {
+            continue;
+        }
+        m_filteredUsers.append(user);
+    }
+
+    // 排序：按 id，升序 / 降序
+    std::sort(m_filteredUsers.begin(), m_filteredUsers.end(),
+        [this](const std::shared_ptr<User>& a, const std::shared_ptr<User>& b) {
+            if (!a) return false;
+            if (!b) return true;
+            return m_descending ? a->id > b->id : a->id < b->id;
+        });
+
+    m_pager->setTotalCount(m_filteredUsers.size());
+    loadPage(1);
 }
 
 void UserManagement::loadPage(int page)
 {
-    // 分页器点页触发：开一个新代次，旧查询的结果会被丢弃
-    requestPage(page, m_querySerial.next());
-}
-
-void UserManagement::requestPage(int page, quint64 token)
-{
-    auto fill = [this](const QList<std::shared_ptr<User>>& users) {
-        if (m_model->rowCount() > 0) {
-            m_model->removeRows(0, m_model->rowCount());
-        }
-        for (const auto& user : users) {
-            if (user) {
-                m_model->appendRow(GetUserItem(user));
-            }
-        }
-        setBatchSelectMode(m_batchSelectMode);
-    };
-
-    //优先命中内存缓存：翻过的页不查库，来回跳转瞬时完成
-    auto it = m_pageCache.constFind(page);
-    if (it != m_pageCache.constEnd()) {
-        fill(it.value());
-        return;
+    // 纯内存分页：从 m_filteredUsers 里切当前页，不再查库
+    if (m_model->rowCount() > 0) {
+        m_model->removeRows(0, m_model->rowCount());
     }
-
-    // 按值捕获查询条件：job 在线程池里跑，不能读 this 上的 UI 状态
-    const auto keyword = m_keyword;
-    const auto gender = m_gender;
-    const auto remark = m_remark;
-    const bool descending = m_descending;
-    AsyncDb::query<QList<std::shared_ptr<User>>>(this,
-        [page, keyword, gender, remark, descending]() {
-            return UserService::instance()->search_users_page(
-                page, kPageSize, keyword, gender, remark, descending);
-        },
-        [this, token, page, fill](const AsyncQueryResult<QList<std::shared_ptr<User>>>& result) {
-            if (!m_querySerial.isCurrent(token)) {
-                return;
-            }
-            if (!result.ok) {
-                NotifyTipManager::instance()->addNotifyTip(
-                    NotifyTipBox::IconType::Error, "查询用户失败");
-                return;
-            }
-            auto cached = m_pageCache.insert(page, result.value);
-            fill(cached.value());
-        });
+    const int total = m_filteredUsers.size();
+    const int start = (page - 1) * kPageSize;
+    for (int i = start; i < start + kPageSize && i < total; ++i) {
+        m_model->appendRow(GetUserItem(m_filteredUsers.at(i)));
+    }
+    setBatchSelectMode(m_batchSelectMode);
 }
 
 void UserManagement::on_Exploded_clicked(bool checked)
@@ -426,8 +451,7 @@ void UserManagement::on_Add_clicked()
 
 void UserManagement::on_Renovate_clicked()
 {
-	on_searchBtn_clicked();
-
+	reload();   // 弹窗保存改了库，重新拉全量
 }
 
 void UserManagement::on_inverted_order_clicked()
@@ -435,9 +459,7 @@ void UserManagement::on_inverted_order_clicked()
 	//普通按钮的 clicked(bool) 里 checked 永远是 false（除非 setCheckable），
 	//所以翻转不能放在 if(checked) 里，每次点击直接翻转
 	m_descending = !m_descending;
-	//排序变了旧页缓存全部作废，按新顺序重查当前页
-	m_pageCache.clear();
-	loadPage(m_pager->currentPage());
+	applyFilterAndFill();   // 排序在内存做，不查库
 }
 
 void UserManagement::on_delete_batch_clicked()
@@ -455,8 +477,8 @@ void UserManagement::showEvent(QShowEvent* event)
 	// Coating 是全局单例，可能被其它页面 setViewPort 重新挂载；切回本页时改回来，
 	// 否则删除确认框和权限提示会显示到别的页面上（与 Replenishing 页同款处理）
 	Coating::instance()->setViewPort(this);
-	// 每次进入页面自动刷新，添加菜单后新分配的ID立即可见
-	on_searchBtn_clicked();
+	// 每次进入页面重新拉全量，增删改后的数据立即可见
+	reload();
 }
 
 QPointer<MsgBox> UserManagement::m_delMsgBox()
@@ -476,8 +498,8 @@ void UserManagement::on_ResetBtn_clicked()
 {
 
 	ui->searchbox->clear();
-	ui->comboBox->setCurrentIndex(0);
-	on_searchBtn_clicked();		// 重置后立刻回到全量列表
+	ui->comboBox->clearChecked();
+	on_searchBtn_clicked();		// 重置后立刻回到全量列表（纯内存）
 }
 
 
@@ -557,6 +579,7 @@ void UserManagement::on_Confirm_clicked()
 			[selectedIds]() -> AsyncWriteResult {
 				int deletedCount = 0;
 				for (const qint32 id : selectedIds) {
+					// 跨表删：user_state + role_user + remark 同事务
 					if (UserService::instance()->delete_user_by_id(id)) {
 						++deletedCount;
 					}
@@ -571,7 +594,7 @@ void UserManagement::on_Confirm_clicked()
 				NotifyTipManager::instance()->addNotifyTip(
 					result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
 					result.message);
-				on_searchBtn_clicked();
+				if (result.ok) reload();   // 批量删除改了库，重新拉全量
 			});
 	});
 
