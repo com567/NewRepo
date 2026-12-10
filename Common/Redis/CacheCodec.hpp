@@ -11,12 +11,8 @@
 #include <QString>
 #include <memory>
 
-/*
- * 缓存 key 与实体 JSON 编解码（header-only）。
- *
- * 只序列化数据库字段，绝不碰 User::_pixmap（QPixmap 不能进 JSON，
- * 头像文件本来就在磁盘上，反序列化后 avatarPixmap() 会自己重新 load）。
- */
+// 缓存 key 与实体 JSON 编解码（header-only）。
+// 只序列化数据库字段；头像文件在磁盘上，反序列化后由 avatarPixmap() 按文件名重新加载。
 namespace CacheCodec {
 
 // 所有 key 统一前缀，便于 SCAN 失效和一眼识别

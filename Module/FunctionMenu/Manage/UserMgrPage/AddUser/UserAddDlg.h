@@ -32,7 +32,7 @@ public:
 	bool isCreate() const { return !m_user; }
 
 signals:
-	// 保存成功后发出，UserManagement 收到后刷新列表（新增/修改共用）
+	// 保存成功后发出，UserMgrPage 收到后刷新列表（新增/修改共用）
 	void sig_saved();
 
 public slots:

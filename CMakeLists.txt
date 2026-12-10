@@ -12,14 +12,8 @@ include_directories(${PROJECT_SOURCE_DIR}/include)
 include_directories(${PROJECT_SOURCE_DIR})
 
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
-find_package(Qt${QT_VERSION_MAJOR}
-    COMPONENTS
-        Core
-        Gui
-        Sql
-        Widgets
-)
+# 项目已全面使用 Qt6（qt_standard_project_setup / QAnyStringView 等），不再兼容 Qt5
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Sql Widgets)
 qt_standard_project_setup()
 
 # redis-plus-plus + hiredis：D:\md\redis\install 下已编译好的 x64 静态库，
@@ -42,29 +36,29 @@ set(PROJECT_SOURCES
     Module/Login/LoginPage.h
     Module/Login/LoginPage.cpp
 
-    Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h
-    Module/FunctionMenu/MenuMgrPage/MenuMgrPage.cpp
-    Module/FunctionMenu/MenuMgrPage/MenuMgrPage.ui
-    Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.h
-    Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.cpp
-    Module/FunctionMenu/MenuMgrPage/AddMenu/MenuAddDlg.ui
+    Module/FunctionMenu/Manage/MenuMgrPage/MenuMgrPage.h
+    Module/FunctionMenu/Manage/MenuMgrPage/MenuMgrPage.cpp
+    Module/FunctionMenu/Manage/MenuMgrPage/MenuMgrPage.ui
+    Module/FunctionMenu/Manage/MenuMgrPage/AddMenu/MenuAddDlg.h
+    Module/FunctionMenu/Manage/MenuMgrPage/AddMenu/MenuAddDlg.cpp
+    Module/FunctionMenu/Manage/MenuMgrPage/AddMenu/MenuAddDlg.ui
 
-    Module/FunctionMenu/UserManagement/UserManagement.h
-    Module/FunctionMenu/UserManagement/UserManagement.cpp
-    Module/FunctionMenu/UserManagement/UserManagement.ui
-	Module/FunctionMenu/UserManagement/AddUser/UserAddDlg.h
-	Module/FunctionMenu/UserManagement/AddUser/UserAddDlg.cpp
-	Module/FunctionMenu/UserManagement/AddUser/UserAddDlg.ui
+    Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.h
+    Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.cpp
+    Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.ui
+	Module/FunctionMenu/Manage/UserMgrPage/AddUser/UserAddDlg.h
+	Module/FunctionMenu/Manage/UserMgrPage/AddUser/UserAddDlg.cpp
+	Module/FunctionMenu/Manage/UserMgrPage/AddUser/UserAddDlg.ui
 
-	Module/FunctionMenu/RoleManagement/RoleManagement.h
-	Module/FunctionMenu/RoleManagement/RoleManagement.cpp
-	Module/FunctionMenu/RoleManagement/RoleManagement.ui
-	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.h
-	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.cpp
-	Module/FunctionMenu/RoleManagement/AddRole/RoleAddDlg.ui
-	Module/FunctionMenu/RoleManagement/AddRole/AssignRole/AssignRole.h
-	Module/FunctionMenu/RoleManagement/AddRole/AssignRole/AssignRole.cpp
-	Module/FunctionMenu/RoleManagement/AddRole/AssignRole/AssignRole.ui
+	Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.h
+	Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.cpp
+	Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.ui
+	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/RoleAddDlg.h
+	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/RoleAddDlg.cpp
+	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/RoleAddDlg.ui
+	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/AssignRole/AssignRole.h
+	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/AssignRole/AssignRole.cpp
+	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/AssignRole/AssignRole.ui
 
 
 

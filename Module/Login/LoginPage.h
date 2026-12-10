@@ -40,7 +40,7 @@ protected:
 private:
     Ui::LoginPageClass *ui;
     CaptchaMaker m_Maker;
-    std::unique_ptr<Config>config{Config::instance()};
+    Config* config{ Config::instance() };
     QHash<ClickLabel*, QPair<QString, QString>>m_codes;
     QPair<QString, QString>new_used_password{ "","" };
     QString copy;

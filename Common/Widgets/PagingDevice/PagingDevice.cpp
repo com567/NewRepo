@@ -144,6 +144,19 @@ PagingDevice::PagingDevice(QWidget* parent)
 		"}");
 	setStyleSheet(qss.join(QLatin1Char(' ')));
 
+	// 页码按钮池：只创建一次，翻页时复用，避免每次重建 + deleteLater 造成短暂重叠
+	for (int i = 0; i < kMaxPageButtons; ++i) {
+		auto btn = new QToolButton(this);
+		btn->setCheckable(true);
+		btn->setFixedSize(kBtnSize, kBtnSize);
+		btn->setCursor(Qt::PointingHandCursor);
+		connect(btn, &QToolButton::clicked, this, [this, btn] {
+			gotoPage(btn->property("page").toInt(), true);
+		});
+		m_pagesLayout->addWidget(btn);
+		m_pageButtons.append(btn);
+	}
+
 	connect(m_homeBtn, &QToolButton::clicked, this, [this] { gotoPage(1, true); });
 	connect(m_prevBtn, &QToolButton::clicked, this, [this] { gotoPage(m_page - 1, true); });
 	connect(m_nextBtn, &QToolButton::clicked, this, [this] { gotoPage(m_page + 1, true); });
@@ -207,23 +220,6 @@ void PagingDevice::gotoPage(int page, bool emitSignal)
 	}
 }
 
-void PagingDevice::clearPageButtons()
-{
-	for (QToolButton* btn : m_pageButtons) {
-		if (!btn) {
-			continue;
-		}
-		//必须先 removeWidget + hide 再 deleteLater：
-		//deleteLater 要等回到事件循环才真正析构，这期间旧按钮仍占着布局位置，
-		//会和新建的按钮叠在一起（表现为页码重复、控件重叠）。
-		m_pagesLayout->removeWidget(btn);
-		btn->hide();
-		btn->setParent(nullptr);
-		btn->deleteLater();
-	}
-	m_pageButtons.clear();
-}
-
 void PagingDevice::rebuild()
 {
 	//总记录数 + 当前页/总页数始终显示（哪怕只有 1 页也照样显示）
@@ -232,24 +228,24 @@ void PagingDevice::rebuild()
 		.arg(m_page)
 		.arg(pageCount()));
 
-	clearPageButtons();
-
 	//滑动窗口：最多显示 10 个页码，当前页尽量居中，靠边时不越界
 	const int pages = pageCount();
 	const int count = qMin(kMaxPageButtons, pages);
 	int start = qMin(m_page - count / 2, pages - count + 1);
 	start = qMax(1, start);
 
-	for (int n = start; n < start + count; ++n) {
-		auto btn = new QToolButton(this);
+	//复用按钮池：只改文本/状态，不再逐个 new + deleteLater
+	for (int i = 0; i < m_pageButtons.size(); ++i) {
+		QToolButton* btn = m_pageButtons.at(i);
+		if (i >= count) {
+			btn->hide();
+			continue;
+		}
+		const int n = start + i;
+		btn->setProperty("page", n);
 		btn->setText(QString::number(n));
-		btn->setCheckable(true);
 		btn->setChecked(n == m_page);
-		btn->setFixedSize(kBtnSize, kBtnSize);
-		btn->setCursor(Qt::PointingHandCursor);
-		connect(btn, &QToolButton::clicked, this, [this, n] { gotoPage(n, true); });
-		m_pagesLayout->addWidget(btn);
-		m_pageButtons.append(btn);
+		btn->show();
 	}
 
 	//导航按钮的可用边界：首页/上一页卡在第 1 页，下一页/尾页卡在最后一页

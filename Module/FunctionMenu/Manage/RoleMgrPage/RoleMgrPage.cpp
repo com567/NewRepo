@@ -1,4 +1,4 @@
-#include "RoleManagement.h"
+#include "RoleMgrPage.h"
 #include "AddRole/RoleAddDlg.h"
 #include "AddRole/AssignRole/AssignRole.h"
 #include "ContextHolder.h"
@@ -29,7 +29,7 @@
 namespace {
 	constexpr int kPageSize = 10;
 
-	// 批量选择框独占第 0 列，其余数据列整体后移一位（与 UserManagement 一致）
+	// 批量选择框独占第 0 列，其余数据列整体后移一位（与 UserMgrPage 一致）
 	enum Column {
 		ColSelect = 0,		// 选择（独立列，固定 75px）
 		ColId,				// ID
@@ -50,7 +50,7 @@ namespace {
 	constexpr int kIdRole = Qt::UserRole + 2;
 
 	// 独立选择列的委托：复选框画在单元格正中，整格点击都能切换
-	// （与 UserManagement.cpp 内同名的局部类一致；它是 cpp 内类，没法跨 TU 复用）
+	// （与 UserMgrPage.cpp 内同名的局部类一致；它是 cpp 内类，没法跨 TU 复用）
 	class CheckBoxDelegate : public QStyledItemDelegate
 	{
 	public:
@@ -109,9 +109,9 @@ namespace {
 	};
 }   // namespace
 
-RoleManagement::RoleManagement(QWidget* parent)
+RoleMgrPage::RoleMgrPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::RoleManagementClass())
+	, ui(new Ui::RoleMgrPageClass())
 	, m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
@@ -217,18 +217,26 @@ RoleManagement::RoleManagement(QWidget* parent)
 		{ QStringLiteral("禁用"), QStringLiteral("0") },
 		});
 
-	connect(ui->searchbox, &QLineEdit::returnPressed, this, &RoleManagement::on_searchBtn_clicked);
-	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &RoleManagement::on_searchBtn_clicked);
+	// 输入防抖：连续打字停下 300ms 才查询；回车/勾选立即触发
+	m_searchTimer.setSingleShot(true);
+	m_searchTimer.setInterval(300);
+	connect(&m_searchTimer, &QTimer::timeout, this, &RoleMgrPage::on_searchBtn_clicked);
+	connect(ui->searchbox, &QLineEdit::textChanged, this, [this] { m_searchTimer.start(); });
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, [this] {
+		m_searchTimer.stop();
+		on_searchBtn_clicked();
+	});
+	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &RoleMgrPage::on_searchBtn_clicked);
 
 	m_pager = new PagingDevice(ui->pager);
 	m_pager->setPageSize(kPageSize);
 	auto* pagerLay = new QHBoxLayout(ui->pager);
 	pagerLay->setContentsMargins(0, 0, 0, 0);
 	pagerLay->addWidget(m_pager);
-	connect(m_pager, &PagingDevice::pageChanged, this, &RoleManagement::loadPage);
+	connect(m_pager, &PagingDevice::pageChanged, this, &RoleMgrPage::loadPage);
 }
 
-RoleManagement::~RoleManagement()
+RoleMgrPage::~RoleMgrPage()
 {
 	// 这些弹窗 Hide 时会被 Coating 摘掉 parent，Qt 对象树不再管它们；
 	// 用 QPointer 只是观察，析构时手动释放，避免每次弹窗都泄漏一个对象
@@ -274,12 +282,12 @@ static QList<QStandardItem*> GetRoleItem(const std::shared_ptr<Role>& role)
 	return itemlist;
 }
 
-void RoleManagement::on_searchBtn_clicked()
+void RoleMgrPage::on_searchBtn_clicked()
 {
 	reload();
 }
 
-void RoleManagement::reload()
+void RoleMgrPage::reload()
 {
 	m_keyword = ui->searchbox->text().trimmed();
 	m_state.clear();
@@ -312,18 +320,18 @@ void RoleManagement::reload()
 		});
 }
 
-void RoleManagement::loadPage(int page)
+void RoleMgrPage::loadPage(int page)
 {
 	// 分页器点页触发：开一个新代次，旧查询的结果会被丢弃
 	requestPage(page, m_querySerial.next());
 }
 
-void RoleManagement::requestPage(int page, quint64 token)
+void RoleMgrPage::requestPage(int page, quint64 token)
 {
 	auto fill = [this](const QList<std::shared_ptr<Role>>& roles) {
-		if (m_model->rowCount() > 0) {
-			m_model->removeRows(0, m_model->rowCount());
-		}
+		// 不能阻塞 model 信号：视图靠 rowsInserted 同步行缓存，
+		// 阻塞后进入页面只看到空表，切一次页才显示。
+		m_model->removeRows(0, m_model->rowCount());
 		for (const auto& role : roles) {
 			if (role) {
 				m_model->appendRow(GetRoleItem(role));
@@ -362,7 +370,7 @@ void RoleManagement::requestPage(int page, quint64 token)
 		});
 }
 
-void RoleManagement::existingRoleKeys(QSet<QString>& names, QSet<QString>& keys) const
+void RoleMgrPage::existingRoleKeys(QSet<QString>& names, QSet<QString>& keys) const
 {
 	// 只看内存里翻过的页（m_pageCache）+ 当前表格显示的行，不为此查数据库
 	for (auto it = m_pageCache.constBegin(); it != m_pageCache.constEnd(); ++it) {
@@ -383,19 +391,19 @@ void RoleManagement::existingRoleKeys(QSet<QString>& names, QSet<QString>& keys)
 	}
 }
 
-void RoleManagement::on_ResetBtn_clicked()
+void RoleMgrPage::on_ResetBtn_clicked()
 {
 	ui->searchbox->clear();
 	ui->comboBox->clearChecked();
 	on_searchBtn_clicked();
 }
 
-void RoleManagement::on_Renovate_clicked()
+void RoleMgrPage::on_Renovate_clicked()
 {
 	on_searchBtn_clicked();
 }
 
-void RoleManagement::on_inverted_order_clicked()
+void RoleMgrPage::on_inverted_order_clicked()
 {
 	//普通按钮的 clicked(bool) 里 checked 永远是 false，每次点击直接翻转
 	m_descending = !m_descending;
@@ -403,7 +411,7 @@ void RoleManagement::on_inverted_order_clicked()
 	loadPage(m_pager->currentPage());
 }
 
-void RoleManagement::on_Hide_clicked()
+void RoleMgrPage::on_Hide_clicked()
 {
 	const bool wasVisible = ui->SearchBar->isVisible();
 	ui->SearchBar->setVisible(!wasVisible);
@@ -412,7 +420,7 @@ void RoleManagement::on_Hide_clicked()
 		: QStringLiteral("隐藏搜索"));
 }
 
-void RoleManagement::on_delete_batch_clicked()
+void RoleMgrPage::on_delete_batch_clicked()
 {
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除角色"))) {
 		return;
@@ -420,7 +428,7 @@ void RoleManagement::on_delete_batch_clicked()
 	setBatchSelectMode(!m_batchSelectMode);
 }
 
-void RoleManagement::on_Add_clicked()
+void RoleMgrPage::on_Add_clicked()
 {
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增角色"))) {
 		return;
@@ -428,13 +436,13 @@ void RoleManagement::on_Add_clicked()
 	openEditDlg(nullptr);
 }
 
-void RoleManagement::openEditDlg(const std::shared_ptr<Role>& role)
+void RoleMgrPage::openEditDlg(const std::shared_ptr<Role>& role)
 {
 	// role 为空 = 新增，非空 = 修改；同一个弹窗实例复用，只是切态
 	if (!m_addDlg) {
 		m_addDlg = new RoleAddDlg;
 		connect(m_addDlg.data(), &RoleAddDlg::sig_saved,
-			this, &RoleManagement::on_Renovate_clicked);
+			this, &RoleMgrPage::on_Renovate_clicked);
 	}
 	if (!role) {
 		// 新增态：把内存缓存里已有的名称/标识交给弹窗查重
@@ -447,7 +455,7 @@ void RoleManagement::openEditDlg(const std::shared_ptr<Role>& role)
 	Coating::instance()->popup(m_addDlg.data());
 }
 
-void RoleManagement::openAssignDlg(const std::shared_ptr<Role>& role)
+void RoleMgrPage::openAssignDlg(const std::shared_ptr<Role>& role)
 {
 	if (!role) {
 		return;
@@ -458,14 +466,14 @@ void RoleManagement::openAssignDlg(const std::shared_ptr<Role>& role)
 	if (!m_assignDlg) {
 		m_assignDlg = new AssignRole;
 		connect(m_assignDlg.data(), &AssignRole::sig_saved,
-			this, &RoleManagement::on_Renovate_clicked);
+			this, &RoleMgrPage::on_Renovate_clicked);
 	}
 	// setRole 会在后台查全部用户 + 当前角色已分配的用户，结果回来再勾选
 	m_assignDlg->setRole(role);
 	Coating::instance()->popup(m_assignDlg.data());
 }
 
-void RoleManagement::showEvent(QShowEvent* event)
+void RoleMgrPage::showEvent(QShowEvent* event)
 {
 	QWidget::showEvent(event);
 	// Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上
@@ -473,7 +481,7 @@ void RoleManagement::showEvent(QShowEvent* event)
 	on_searchBtn_clicked();   // 每次进入页面自动刷新
 }
 
-void RoleManagement::setBatchSelectMode(bool enabled)
+void RoleMgrPage::setBatchSelectMode(bool enabled)
 {
 	m_batchSelectMode = enabled;
 
@@ -503,7 +511,7 @@ void RoleManagement::setBatchSelectMode(bool enabled)
 	ui->RoleView->viewport()->update();
 }
 
-void RoleManagement::on_Confirm_clicked()
+void RoleMgrPage::on_Confirm_clicked()
 {
 	QList<qint32> selectedIds;
 	for (int row = 0; row < m_model->rowCount(); ++row) {

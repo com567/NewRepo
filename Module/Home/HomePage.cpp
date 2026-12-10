@@ -1,8 +1,8 @@
 #include "HomePage.h"
-#include "Module/FunctionMenu/UserManagement/UserManagement.h"
+#include "Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.h"
 #include "Module/FunctionMenu/Replenishing/Replenishing.h"
-#include "Module/FunctionMenu/MenuMgrPage/MenuMgrPage.h"
-#include "Module/FunctionMenu/RoleManagement/RoleManagement.h"
+#include "Module/FunctionMenu/Manage/MenuMgrPage/MenuMgrPage.h"
+#include "Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.h"
 #include "Common/Widgets/NavigationMenu/Navigation.h"
 #include "Common/Widgets/Breadcrumb/BreadcrumbBar.h"
 #include "Module/Home/HelpCenter/HelpCenter.h"
@@ -181,20 +181,20 @@ QWidget* HomePage::pageForRoute(const QString& path,const QString& title)
 		case Utils::OptionHash("/system/Replenishing"):
 			return addPage<Replenishing>(key);
 		case Utils::OptionHash("/system/management/user"):
-			return addPage<UserManagement>(key);
+			return addPage<UserMgrPage>(key);
 		case Utils::OptionHash("/system/management/menu"):
 			return addPage<MenuMgrPage>(key);
 		case Utils::OptionHash("/system/management/role"):
-			return addPage<RoleManagement>(key);
+			return addPage<RoleMgrPage>(key);
 		case Utils::OptionHash("/system/role"):
 		case Utils::OptionHash("/system/management/roles"):
-			return addPage<RoleManagement>(key);
+			return addPage<RoleMgrPage>(key);
 		default:
 			// 菜单表里角色管理 path 的写法可能和上面都不完全一致，
 			// 只要带 role 就交给角色管理页，别掉进「页面尚未实现」占位页。
 			// 确认库里 Function_menu 的实际 path 后，建议把它补成一条精确 case。
 			if (key.contains(QLatin1String("role"), Qt::CaseInsensitive)) {
-				return addPage<RoleManagement>(key);
+				return addPage<RoleMgrPage>(key);
 			}
 			// 没注册过页面的路由：给个占位页，别让内容区变空白
 			return addPlaceholderPage(key, title);

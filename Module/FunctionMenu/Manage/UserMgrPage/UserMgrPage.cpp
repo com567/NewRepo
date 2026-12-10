@@ -8,7 +8,7 @@
 #include "Service/UserService.h"
 #include "ContextHolder.h"
 #include "Domain/Entity/User.hpp"
-#include "UserManagement.h"
+#include "UserMgrPage.h"
 
 #include <QStyledItemDelegate>
 #include <QStyleOptionButton>
@@ -110,9 +110,9 @@ namespace {
 	};
 }
 
-UserManagement::UserManagement(QWidget* parent)
+UserMgrPage::UserMgrPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::UserManagementClass())
+	, ui(new Ui::UserMgrPageClass())
 	, m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
@@ -157,7 +157,7 @@ UserManagement::UserManagement(QWidget* parent)
 			if (!m_addDlg) {
 				m_addDlg = new UserAddDlg;
 				connect(m_addDlg.data(), &UserAddDlg::sig_saved,
-					this, &UserManagement::on_Renovate_clicked);
+					this, &UserMgrPage::on_Renovate_clicked);
 			}
 			m_addDlg->setUser(user);
 			Coating::instance()->popup(m_addDlg.data());
@@ -219,7 +219,7 @@ UserManagement::UserManagement(QWidget* parent)
     }
 
 	connect(ui->Cancel, &QPushButton::clicked, this, [this] { setBatchSelectMode(false); });
-	connect(ui->Confirm, &QPushButton::clicked, this, &UserManagement::on_Confirm_clicked);
+	connect(ui->Confirm, &QPushButton::clicked, this, &UserMgrPage::on_Confirm_clicked);
 
 	// 固定宽的列：选择列 75px，其余保持原来的宽度
 	ui->UserView->header()->setSectionResizeMode(ColSelect, QHeaderView::ResizeMode::Fixed);
@@ -256,9 +256,16 @@ UserManagement::UserManagement(QWidget* parent)
 		{ QStringLiteral("禁用"), QStringLiteral("state:0") },
 		});
 
-	// 搜索框回车、勾选筛选变化时立即内存过滤，不用点搜索按钮也不查库
-	connect(ui->searchbox, &QLineEdit::returnPressed, this, &UserManagement::on_searchBtn_clicked);
-	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &UserManagement::on_searchBtn_clicked);
+	// 输入防抖：连续打字停下 300ms 才过滤；回车/勾选则立即生效
+	m_searchTimer.setSingleShot(true);
+	m_searchTimer.setInterval(300);
+	connect(&m_searchTimer, &QTimer::timeout, this, &UserMgrPage::on_searchBtn_clicked);
+	connect(ui->searchbox, &QLineEdit::textChanged, this, [this] { m_searchTimer.start(); });
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, [this] {
+		m_searchTimer.stop();
+		on_searchBtn_clicked();
+	});
+	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &UserMgrPage::on_searchBtn_clicked);
 
 	//分页器：放进 .ui 里 FooterBar 的 pager 占位框，翻页信号直接切对应页数据
 	m_pager = new PagingDevice(ui->pager);
@@ -266,10 +273,10 @@ UserManagement::UserManagement(QWidget* parent)
 	auto* pagerLay = new QHBoxLayout(ui->pager);
 	pagerLay->setContentsMargins(0, 0, 0, 0);
 	pagerLay->addWidget(m_pager);
-	connect(m_pager, &PagingDevice::pageChanged, this, &UserManagement::loadPage);
+	connect(m_pager, &PagingDevice::pageChanged, this, &UserMgrPage::loadPage);
 }
 
-UserManagement::~UserManagement()
+UserMgrPage::~UserMgrPage()
 {
 	// 弹窗 Hide 时会被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
 	if (m_addDlg) {
@@ -316,13 +323,13 @@ static QList<QStandardItem*> GetUserItem(const std::shared_ptr<User>& user)
 }
 
 
-void UserManagement::on_searchBtn_clicked()
+void UserMgrPage::on_searchBtn_clicked()
 {
     // 搜索框 / 勾选筛选：纯内存过滤，不查库
     applyFilterAndFill();
 }
 
-void UserManagement::reload()
+void UserMgrPage::reload()
 {
     // 唯一的查库点：进页 / 增删改成功后拉全量。搜索/筛选/翻页都只用这份内存数据。
     const quint64 token = m_querySerial.next();
@@ -368,7 +375,7 @@ namespace {
     }
 }
 
-void UserManagement::applyFilterAndFill()
+void UserMgrPage::applyFilterAndFill()
 {
     m_keyword = ui->searchbox->text().trimmed();
     m_filters = ui->comboBox->checkedValues();
@@ -411,12 +418,12 @@ void UserManagement::applyFilterAndFill()
     loadPage(1);
 }
 
-void UserManagement::loadPage(int page)
+void UserMgrPage::loadPage(int page)
 {
-    // 纯内存分页：从 m_filteredUsers 里切当前页，不再查库
-    if (m_model->rowCount() > 0) {
-        m_model->removeRows(0, m_model->rowCount());
-    }
+    // 纯内存分页：从 m_filteredUsers 里切当前页，不再查库。
+    // 不能阻塞 model 信号：QTreeView 靠 rowsInserted/rowsRemoved 同步内部行缓存，
+    // 阻塞后数据虽然进了 model，视图却一个也不画，要等切页/缩放重新布局才看得到。
+    m_model->removeRows(0, m_model->rowCount());
     const int total = m_filteredUsers.size();
     const int start = (page - 1) * kPageSize;
     for (int i = start; i < start + kPageSize && i < total; ++i) {
@@ -425,7 +432,7 @@ void UserManagement::loadPage(int page)
     setBatchSelectMode(m_batchSelectMode);
 }
 
-void UserManagement::on_Exploded_clicked(bool checked)
+void UserMgrPage::on_Exploded_clicked(bool checked)
 {
 	if (checked)
 		ui->UserView->expandAll();
@@ -435,26 +442,26 @@ void UserManagement::on_Exploded_clicked(bool checked)
 
 
 
-void UserManagement::on_Add_clicked()
+void UserMgrPage::on_Add_clicked()
 {
 	// 操作列的「新增」和页面顶部的 Add 都走这里，闸门只放一处
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("新增用户"))) return;
 	if (!m_addDlg) {
 		m_addDlg = new UserAddDlg;
 		connect(m_addDlg.data(), &UserAddDlg::sig_saved,
-			this, &UserManagement::on_Renovate_clicked);
+			this, &UserMgrPage::on_Renovate_clicked);
 	}
 	m_addDlg->setUser(nullptr);   // 顶部 Add / 操作列新增都回到新增态
 	Coating::instance()->popup(m_addDlg.data());
 }
 
 
-void UserManagement::on_Renovate_clicked()
+void UserMgrPage::on_Renovate_clicked()
 {
 	reload();   // 弹窗保存改了库，重新拉全量
 }
 
-void UserManagement::on_inverted_order_clicked()
+void UserMgrPage::on_inverted_order_clicked()
 {
 	//普通按钮的 clicked(bool) 里 checked 永远是 false（除非 setCheckable），
 	//所以翻转不能放在 if(checked) 里，每次点击直接翻转
@@ -462,7 +469,7 @@ void UserManagement::on_inverted_order_clicked()
 	applyFilterAndFill();   // 排序在内存做，不查库
 }
 
-void UserManagement::on_delete_batch_clicked()
+void UserMgrPage::on_delete_batch_clicked()
 {
 	// 批量删除同样只允许超级管理员进入，普通用户点了只给提示
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除用户"))) {
@@ -471,7 +478,7 @@ void UserManagement::on_delete_batch_clicked()
     setBatchSelectMode(!m_batchSelectMode);
 }
 
-void UserManagement::showEvent(QShowEvent* event)
+void UserMgrPage::showEvent(QShowEvent* event)
 {
 	QWidget::showEvent(event);
 	// Coating 是全局单例，可能被其它页面 setViewPort 重新挂载；切回本页时改回来，
@@ -481,7 +488,7 @@ void UserManagement::showEvent(QShowEvent* event)
 	reload();
 }
 
-QPointer<MsgBox> UserManagement::m_delMsgBox()
+QPointer<MsgBox> UserMgrPage::m_delMsgBox()
 {
 	if (!m_msgBox) {
 		m_msgBox = new MsgBox(MsgBox::Warning);
@@ -494,7 +501,7 @@ QPointer<MsgBox> UserManagement::m_delMsgBox()
 
 
 
-void UserManagement::on_ResetBtn_clicked()
+void UserMgrPage::on_ResetBtn_clicked()
 {
 
 	ui->searchbox->clear();
@@ -503,7 +510,7 @@ void UserManagement::on_ResetBtn_clicked()
 }
 
 
-void UserManagement::setBatchSelectMode(bool enabled)
+void UserMgrPage::setBatchSelectMode(bool enabled)
 {
 	m_batchSelectMode = enabled;
 
@@ -533,7 +540,7 @@ void UserManagement::setBatchSelectMode(bool enabled)
 	ui->UserView->viewport()->update();
 }
 
-void UserManagement::on_Confirm_clicked()
+void UserMgrPage::on_Confirm_clicked()
 {
 	// 超管才可能进入批量模式，这里再兜一道：防止绕过 UI 直接触发槽
 	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除用户"))) {

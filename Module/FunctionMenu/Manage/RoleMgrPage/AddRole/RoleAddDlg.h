@@ -35,7 +35,7 @@ public:
 	void setExistingKeys(const QSet<QString>& names, const QSet<QString>& keys);
 
 signals:
-	// 保存成功后发出，RoleManagement 收到后刷新列表（新增/修改共用）
+	// 保存成功后发出，RoleMgrPage 收到后刷新列表（新增/修改共用）
 	void sig_saved();
 
 public slots:

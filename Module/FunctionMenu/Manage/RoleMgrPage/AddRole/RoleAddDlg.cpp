@@ -257,7 +257,7 @@ void RoleAddDlg::on_define_clicked()
 	// 超管写操作统一警告确认：新增/修改角色以及随之保存的菜单授权一起确认。
 	// 点确定立即关弹窗，两表写入在后台线程完成，结果回主线程处理。
 	ContextHolder::confirmSuperAdminWriteAsync(wasCreate? QStringLiteral("新增角色") : QStringLiteral("修改角色（含菜单权限）"),
-		this,[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由 RoleManagement 复用
+		this,[this]() { close(); },   // 不设 WA_DeleteOnClose：close() 只隐藏，对象由 RoleMgrPage 复用
 		[role, wasCreate, checkedIds]() -> AsyncWriteResult {
 			auto* service = RoleService::instance();
 			if (wasCreate) {

@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QStandardItemModel>
+#include <QTimer>
 
 class MenuAddDlg;
 class MsgBox;
@@ -42,6 +43,8 @@ private:
 	QList<std::shared_ptr<Menu>> m_allMenus;
 	// 仅 reloadAllMenus（首次加载 / 增删改后刷新）用，丢弃过期的全量树回包
 	AsyncDb::Serial m_querySerial;
+	// 输入防抖：连续打字只在停下 300ms 后过滤一次
+	QTimer m_searchTimer{};
 	// 新增 / 修改共用同一个弹窗实例（Coating 摘 parent 后手动释放）
 	QPointer<MenuAddDlg> m_addDlg{};
 	QPointer<MsgBox> m_msgBox{};

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
- <class>UserManagementClass</class>
- <widget class="QWidget" name="UserManagementClass">
+ <class>RoleMgrPageClass</class>
+ <widget class="QWidget" name="RoleMgrPageClass">
   <property name="geometry">
    <rect>
     <x>0</x>
@@ -11,17 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>MenuMgrPage</string>
-  </property>
-  <property name="styleSheet">
-   <string notr="true">#MenuMgrPageClass QPushButton:hover{
-   
-	background-color: rgb(85, 170, 255);
-}
-#MenuMgrPageClass QPushButton:pressed{
-   
-	background-color: rgb(0, 0, 127);
-}</string>
+   <string>角色管理</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <property name="spacing">
@@ -41,6 +31,12 @@
    </property>
    <item>
     <widget class="QWidget" name="widget" native="true">
+     <property name="styleSheet">
+      <string notr="true">#widget{
+ background-color: rgb(255, 255, 255);
+ border-radius: 8px;
+}</string>
+     </property>
      <layout class="QVBoxLayout" name="verticalLayout_2">
       <property name="spacing">
        <number>0</number>
@@ -78,12 +74,16 @@
          <item>
           <widget class="QLabel" name="label">
            <property name="text">
-            <string>用户名称</string>
+            <string>角色名称</string>
            </property>
           </widget>
          </item>
          <item>
-          <widget class="QLineEdit" name="searchbox"/>
+          <widget class="QLineEdit" name="searchbox">
+           <property name="placeholderText">
+            <string>名称 / 权限标识</string>
+           </property>
+          </widget>
          </item>
          <item>
           <widget class="QLabel" name="label_2">
@@ -104,12 +104,12 @@
            </item>
            <item>
             <property name="text">
-             <string>男</string>
+             <string>正常</string>
             </property>
            </item>
            <item>
             <property name="text">
-             <string>女</string>
+             <string>禁用</string>
             </property>
            </item>
            <item>
@@ -127,7 +127,7 @@ background-color: rgb(85, 170, 255);
 color: rgb(255, 255, 255);
 }
 #searchBtn:hover{
-	background-color: rgb(0, 60, 181);
+ background-color: rgb(0, 60, 181);
 }</string>
            </property>
            <property name="text">
@@ -139,6 +139,13 @@ color: rgb(255, 255, 255);
           <widget class="QPushButton" name="Renovate">
            <property name="text">
             <string>刷新</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="ResetBtn">
+           <property name="text">
+            <string>重置</string>
            </property>
           </widget>
          </item>
@@ -164,19 +171,15 @@ color: rgb(255, 255, 255);
           <widget class="QPushButton" name="delete_batch">
            <property name="styleSheet">
             <string notr="true">#delete_batch{
-	color: rgb(255, 0, 0);
+ color: rgb(255, 0, 0);
 background-color: rgb(255, 223, 217);
 }
-
 #delete_batch:hover{
-	
-	background-color: rgb(255, 135, 151);
+ background-color: rgb(255, 135, 151);
 }
-
 #delete_batch:clicked{
-	background-color: rgb(255, 170, 131);
-}
-</string>
+ background-color: rgb(255, 170, 131);
+}</string>
            </property>
            <property name="text">
             <string>批量删除</string>
@@ -187,21 +190,15 @@ background-color: rgb(255, 223, 217);
           <widget class="QPushButton" name="Add">
            <property name="styleSheet">
             <string notr="true">#Add{
-	
-	color: rgb(0, 0, 255);
-	background-color: rgb(142, 197, 255);
+ color: rgb(0, 0, 255);
+ background-color: rgb(142, 197, 255);
 }
-
 #Add:hover{
-	
-	background-color: rgb(143, 154, 255);
+ background-color: rgb(143, 154, 255);
 }
-
 #Add:clicked{
-	
-	background-color: rgb(0, 0, 255);
-}
-</string>
+ background-color: rgb(0, 0, 255);
+}</string>
            </property>
            <property name="text">
             <string>新增</string>
@@ -242,12 +239,10 @@ background-color: rgb(255, 223, 217);
 image: url(:/Resources/inverted_order.svg);
 border:noce;
 }
-
 #inverted_order:hover{
 image: url(:/Resources/inverted_order_clik.svg);
 border:noce;
-}
-</string>
+}</string>
            </property>
            <property name="text">
             <string/>
@@ -283,7 +278,7 @@ border:noce;
           <number>0</number>
          </property>
          <item>
-          <widget class="QTreeView" name="UserView">
+          <widget class="QTreeView" name="RoleView">
            <property name="styleSheet">
             <string notr="true">QTreeView QHeaderView::section {
     border: none;

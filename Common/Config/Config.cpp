@@ -12,14 +12,16 @@ Config::~Config()
 {
 }
 
-std::unique_ptr<Config> Config::instance()
+Config* Config::instance()
 {
-    auto config = std::make_unique<Config>("config.ini");
+    // 进程级单例：此前每次调用都 new 一个 QSettings 并重读 config.ini，
+    // 头像渲染每条记录都调一次，属于高频读盘热点。
+    static Config config(QStringLiteral("config.ini"));
 
-    if (!config->contains("app/profile")) {
+    if (!config.contains(QStringLiteral("app/profile"))) {
         QString path;
-        // 优先放 D 盘，否则放到用户目录下的一个默认位置
-        if (QFile::exists("D:/")) {
+        // 优先放 D 盘，否则放用户目录
+        if (QFile::exists(QStringLiteral("D:/"))) {
             path = QDir::fromNativeSeparators(QStringLiteral("D:/HdyStudentManager/user/avatar"));
         }
         else {
@@ -27,18 +29,14 @@ std::unique_ptr<Config> Config::instance()
                 QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
                 + QStringLiteral("/HdyStudentManager/user/avatar"));
         }
-
-        QDir dir;
-        if (!dir.exists(path)) {
-            dir.mkpath(path); // 创建整个路径
+        if (!QDir(path).exists()) {
+            QDir().mkpath(path);
         }
-
-        config->setValue("app/profile", path);
-        // 立即写盘以便观察
-        config->m_settings.sync();
+        config.m_settings.setValue(QStringLiteral("app/profile"), path);
+        config.m_settings.sync();
     }
 
-    return config;
+    return &config;
 }
 
 void Config::setValue(const QAnyStringView& key, const QVariant& value)
@@ -59,7 +57,10 @@ QVariant Config::getValue(const QAnyStringView& key, const QVariant& defaultValu
 
 QString Config::profilePath() const
 {
-    return QDir::fromNativeSeparators(m_settings.value("app/profile").toString());
+    // 头像列表逐行调用，路径初始化后不再变化，缓存一次即可
+    static const QString path = QDir::fromNativeSeparators(
+        m_settings.value(QStringLiteral("app/profile")).toString());
+    return path;
 }
 
 bool Config::contains(QAnyStringView key)

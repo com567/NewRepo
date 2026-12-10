@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui_RoleManagement.h"
+#include "ui_RoleMgrPage.h"
 #include "Common/Utils/AsyncDbTask.hpp"
 
 #include <QStandardItemModel>
@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QHash>
 #include <QSet>
+#include <QTimer>
 #include <memory>
 
 class RoleAddDlg;
@@ -16,17 +17,17 @@ class PagingDevice;
 struct Role;
 
 QT_BEGIN_NAMESPACE
-namespace Ui { class RoleManagementClass; };
+namespace Ui { class RoleMgrPageClass; };
 QT_END_NAMESPACE
 
 
-class RoleManagement : public QWidget
+class RoleMgrPage : public QWidget
 {
 	Q_OBJECT
 
 public:
-	RoleManagement(QWidget* parent = nullptr);
-	~RoleManagement();
+	RoleMgrPage(QWidget* parent = nullptr);
+	~RoleMgrPage();
 
 public slots:
 	void on_searchBtn_clicked();
@@ -42,7 +43,7 @@ protected:
 	void showEvent(QShowEvent* event) override;
 
 private:
-	Ui::RoleManagementClass* ui;
+	Ui::RoleMgrPageClass* ui;
 	QStandardItemModel* m_model{};
 	PagingDevice* m_pager{};
 	// 新增 / 修改共用同一个弹窗实例，按 setRole(nullptr / 角色) 切态
@@ -63,6 +64,8 @@ private:
 
 	// 搜索/翻页会连发多个异步查询，只接受最后一次的结果
 	AsyncDb::Serial m_querySerial;
+	// 输入防抖：连续打字只在停下 300ms 后触发一次查询
+	QTimer m_searchTimer{};
 
 	void reload();
 	void loadPage(int page);

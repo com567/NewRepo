@@ -6,6 +6,7 @@
 
 ## UI 准则
 - `.ui` 顶层 widget 下垫一层 plain QWidget（`bg`/`Function_zone`）承载白底圆角样式；顶层 QWidget 子类样式表背景默认不生效。cpp 里 `setAttribute(Qt::WA_StyledBackground)`；必填项富文本红 `*` `rgb(255,0,0)`。
+- **禁止 `QSignalBlocker blocker(model)` 包住 `removeRows + appendRow`**：`QTreeView/QTableView` 靠 `rowsInserted` 建行缓存，阻塞后数据进了 model 但视图空白，切页/隐藏再显示才出现（表现为"打开管理页看不到成员，刷新几次才有"）。三个管理页已全部移除；批量更新要用 `beginResetModel/endResetModel`，且 `QStandardItemModel::clear()` 会清表头需重设。
 - `Coating::popup()` 弹窗 Hide 时摘 parent → 页面析构手动 `delete m_xxxDlg.data()`；不要 `WA_DeleteOnClose`。用 popup 的页面 `showEvent()` 必须 `setViewPort(this)`。复用 MsgBox 每次 popup 前 `disconnect(box, nullptr, this, nullptr)`。
 
 ## 构建（易踩坑）

@@ -9,7 +9,7 @@ class Config
 public:	 
 	Config(const QString& filename);
 	~Config();
-	static std::unique_ptr<Config> instance();
+	static Config* instance();
 	 
 	void setValue(const QAnyStringView& key, const QVariant& value);
     QVariant getValue(const QAnyStringView& key);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui_UserManagement.h"
+#include "ui_UserMgrPage.h"
 #include "Common/Utils/AsyncDbTask.hpp"
 
 #include <QStandardItemModel>
@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QHash>
 #include <QSet>
+#include <QTimer>
 #include <memory>
 
 class UserAddDlg;
@@ -16,16 +17,16 @@ class PagingDevice;
 struct User;
 
 QT_BEGIN_NAMESPACE
-namespace Ui { class UserManagementClass; };
+namespace Ui { class UserMgrPageClass; };
 QT_END_NAMESPACE
 
-class UserManagement : public QWidget
+class UserMgrPage : public QWidget
 {
     Q_OBJECT
 
 public:
-    UserManagement(QWidget* parent = nullptr);
-    ~UserManagement();
+    UserMgrPage(QWidget* parent = nullptr);
+    ~UserMgrPage();
 
 public slots:
     void on_ResetBtn_clicked();
@@ -41,7 +42,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
-    Ui::UserManagementClass* ui;
+    Ui::UserMgrPageClass* ui;
     QStandardItemModel* m_model{};
     PagingDevice* m_pager{};
     QPointer<MsgBox> m_msgBox{};
@@ -65,6 +66,8 @@ private:
 
     // 搜索/翻页会连发多个异步加载，只接受最后一次的结果
     AsyncDb::Serial m_querySerial;
+    // 输入防抖：连续打字只在停下 300ms 后过滤一次
+    QTimer m_searchTimer{};
 
     // 加载全量用户（进页 / 增删改后调用），完成后重跑内存过滤
     void reload();

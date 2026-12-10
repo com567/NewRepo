@@ -137,8 +137,14 @@ void RedisCache::delPrefix(const QString& prefix)
 		do {
 			cursor = m_impl->redis->scan(cursor, pattern, 100, std::back_inserter(keys));
 		} while (cursor != 0);
-		for (const auto& key : keys) {
-			m_impl->redis->del(key);
+		// 一次 pipeline 发完所有 DEL，避免每条 key 一次网络往返。
+		// redis++ 的 Pipeline 析构只回收连接，不会自动 flush，必须显式 exec()。
+		if (!keys.empty()) {
+			auto pipe = m_impl->redis->pipeline();
+			for (const auto& key : keys) {
+				pipe.del(key);
+			}
+			pipe.exec();
 		}
 	}
 	catch (const std::exception& e) {

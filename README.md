@@ -110,7 +110,7 @@ flowchart TB
         LOGIN["LoginPage"]
         HOME["HomePage + Home"]
         PERSONAL["PersonallnfoPage · HelpCenter"]
-        FUNC["UserManagement · MenuMgrPage · RoleManagement · Replenishing"]
+        FUNC["UserMgrPage · MenuMgrPage · RoleMgrPage · Replenishing"]
         DLG["UserAddDlg · MenuAddDlg · RoleAddDlg<br/>（新增/修改共用）· PayDlg"]
     end
 
@@ -254,19 +254,27 @@ HdyStudentManager/
 │   │   ├── HomePage.* / Home.*                 # 主框架 / 首页占位内容
 │   │   ├── Personallnfo/PersonallnfoPage.*     # 个人中心
 │   │   └── HelpCenter/HelpCenter.*             # 帮助与反馈
-│   └── FunctionMenu/
-│       ├── UserManagement/
-│       │   ├── UserManagement.*                # 用户列表（含文件内 CheckBoxDelegate）
-│       │   └── AddUser/UserAddDlg.*            # 新增 / 修改共用（setUser 切态）
-│       ├── MenuMgrPage/
-│       │   ├── MenuMgrPage.*
-│       │   └── AddMenu/MenuAddDlg.*            # 新增 / 修改共用（setEditMenu 切态）
-│       ├── RoleManagement/
-│       │   ├── RoleManagement.*                # 角色列表（复用用户管理布局）
-│       │   └── AddRole/RoleAddDlg.*            # 新增 / 修改共用（setRole 切态）
-│       └── Replenishing/
-│           ├── Replenishing.*                  # 充值金额选择
-│           └── PayDlg.*                        # 模拟支付三页
+│   └── FunctionMenu/               # 目录分级与 Function_menu 表一级菜单一一对应
+│       ├── Manage/                 # 一级「管理」(function_id=1, D 目录)
+│       │   ├── UserMgrPage/
+│       │   │   ├── UserMgrPage.*                # 用户列表（含文件内 CheckBoxDelegate）
+│       │   │   └── AddUser/UserAddDlg.*         # 新增 / 修改共用（setUser 切态）
+│       │   ├── MenuMgrPage/
+│       │   │   ├── MenuMgrPage.*
+│       │   │   └── AddMenu/MenuAddDlg.*         # 新增 / 修改共用（setEditMenu 切态）
+│       │   ├── RoleMgrPage/
+│       │   │   ├── RoleMgrPage.*                # 角色列表（复用用户管理布局）
+│       │   │   └── AddRole/
+│       │   │       ├── RoleAddDlg.*             # 新增 / 修改共用（setRole 切态）
+│       │   │       └── AssignRole/AssignRole.*  # 按角色分配用户（勾选 + 差异提交）
+│       │   ├── DeptMgrPage/                     # 一级「管理」下的部门管理（占位，待实现）
+│       │   └── PostMgrPage/                     # 一级「管理」下的岗位管理（占位，待实现）
+│       ├── Replenishing/           # 一级「充值」(function_id=2)
+│       │   ├── Replenishing.*                  # 充值金额选择
+│       │   └── PayDlg.*                        # 模拟支付三页
+│       ├── Help/                   # 一级「帮助」(function_id=3)，占位
+│       ├── Setting/                # 一级「设置」(function_id=4)，占位
+│       └── Community/              # 一级「社区」(function_id=5)，占位
 │
 └── Resources/                  # 图标 svg / jpg / gif / png / webp
     └── qss/style.css           # 全局样式表
@@ -286,15 +294,15 @@ HdyStudentManager/
 | `Home` | `QWidget` | `Module/Home/Home.*` | 内容区首页占位（搜索框 + 标题），无业务逻辑 |
 | `PersonallnfoPage` | `QWidget` | `Module/Home/Personallnfo/*` | 个人中心：查看/修改昵称、性别、生日、手机号、头像 |
 | `HelpCenter` | `QWidget` | `Module/Home/HelpCenter/*` | 帮助与反馈静态页，无业务槽 |
-| `UserManagement` | `QWidget` | `Module/FunctionMenu/UserManagement/UserManagement.*` | 用户分页列表、组合查询、排序、新增、单条/批量删除、进入编辑弹窗 |
-| `UserAddDlg` | `QWidget` | `.../AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（账号/昵称/密码必填），`setUser(用户)` 修改（账号只读、密码禁用）；按态走 `insertUser` / `updateUser`，发 `sig_saved()` |
-| `MenuMgrPage` | `QWidget` | `.../MenuMgrPage/MenuMgrPage.*` | 菜单树查询、增删改入口、展开/收起 |
-| `MenuAddDlg` | `QWidget` | `.../AddMenu/MenuAddDlg.*` | 菜单新增 / 修改**共用**表单：`setMenus(树/父菜单)` 新增、`setEditMenu(菜单)` 修改（ID 与上级菜单锁定）；按态走 `insertMenu` / `updateMenu`，发 `sig_saved()` |
+| `UserMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.*` | 用户分页列表、组合查询、排序、新增、单条/批量删除、进入编辑弹窗 |
+| `UserAddDlg` | `QWidget` | `.../Manage/UserMgrPage/AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（账号/昵称/密码必填），`setUser(用户)` 修改（账号只读、密码禁用）；按态走 `insertUser` / `updateUser`，发 `sig_saved()` |
+| `MenuMgrPage` | `QWidget` | `.../Manage/MenuMgrPage/MenuMgrPage.*` | 菜单树查询、增删改入口、展开/收起 |
+| `MenuAddDlg` | `QWidget` | `.../Manage/MenuMgrPage/AddMenu/MenuAddDlg.*` | 菜单新增 / 修改**共用**表单：`setMenus(树/父菜单)` 新增、`setEditMenu(菜单)` 修改（ID 与上级菜单锁定）；按态走 `insertMenu` / `updateMenu`，发 `sig_saved()` |
 | `Replenishing` | `QWidget` | `.../Replenishing/Replenishing.*` | 金额选择，弹 `PayDlg` |
 | `PayDlg` | `QWidget` | `.../Replenishing/PayDlg.*` | 支付方式 → 二维码 → 成功三页模拟支付；`hideEvent` 发 `finished()` |
-| `RoleManagement` | `QWidget` | `Module/FunctionMenu/RoleManagement/RoleManagement.*` | 角色列表：分页 / 组合查询 / 排序 / 批量停用 / 增删改入口；布局与委托复用 `UserManagement` |
-| `RoleAddDlg` | `QWidget` | `.../RoleManagement/AddRole/RoleAddDlg.*` | 角色新增 / 修改**共用**表单：`setRole(nullptr / 角色)` 切态；内置超管角色的名称/标识/状态置只读；按态走 `insertRole` / `updateRole`，发 `sig_saved()` |
-| `CheckBoxDelegate` | `QStyledItemDelegate` | `UserManagement.cpp`、`RoleManagement.cpp` 各自**局部类** | 批量选择独立列（75px）的居中复选框，用 `kCheckRole / kIdRole` 自定义 role。cpp 内类无法跨 TU 复用，两个页面各有一份 |
+| `RoleMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.*` | 角色列表：分页 / 组合查询 / 排序 / 批量停用 / 增删改入口；布局与委托复用 `UserMgrPage` |
+| `RoleAddDlg` | `QWidget` | `.../Manage/RoleMgrPage/AddRole/RoleAddDlg.*` | 角色新增 / 修改**共用**表单：`setRole(nullptr / 角色)` 切态；内置超管角色的名称/标识/状态置只读；按态走 `insertRole` / `updateRole`，发 `sig_saved()` |
+| `CheckBoxDelegate` | `QStyledItemDelegate` | `UserMgrPage.cpp`、`RoleMgrPage.cpp` 各自**局部类** | 批量选择独立列（75px）的居中复选框，用 `kCheckRole / kIdRole` 自定义 role。cpp 内类无法跨 TU 复用，两个页面各有一份 |
 
 ### 5.2 全局会话
 
@@ -379,9 +387,9 @@ flowchart TB
     HP -->|".ui 提升控件"| HOMEC["Home"]
 
     HP -->|"QStackedWidget Content<br/>addPage&lt;T&gt;() 懒创建"| R["Replenishing"]
-    HP --> UM["UserManagement"]
+    HP --> UM["UserMgrPage"]
     HP --> MM["MenuMgrPage"]
-    HP --> RM["RoleManagement"]
+    HP --> RM["RoleMgrPage"]
     HP -->|"未注册路由"| PH["占位 QWidget"]
 
     HP -->|"showPersonalPage&lt;T&gt;()<br/>unique_ptr 单槽位"| PI["PersonallnfoPage / HelpCenter<br/>（同时只存在一个）"]
@@ -452,9 +460,9 @@ HomePage::sig_quit_login → MainWindow 切回 LoginPageContainer；下次登录
    → 首页路径 → showHome()
    → 其它 → normalizeRoute() → Utils::OptionHash 编译期哈希分派：
         /system/Replenishing        → Replenishing
-        /system/management/user     → UserManagement
+        /system/management/user     → UserMgrPage
         /system/management/menu     → MenuMgrPage
-        /system/management/role     → RoleManagement（另有 /system/role 等别名，
+        /system/management/role     → RoleMgrPage（另有 /system/role 等别名，
                                        default 里对含 "role" 的路径做兜底）
         default                     → addPlaceholderPage() 占位页
    → showPage() + updateBreadcrumb() → BreadcrumbBar::setCrumbs()
@@ -465,7 +473,7 @@ HomePage::sig_quit_login → MainWindow 切回 LoginPageContainer；下次登录
 **④ 角色管理链路（与用户管理同构，多一层内置角色保护）**
 
 ```
-RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDelegate
+RoleMgrPage 构造 → 复用 UserMgrPage 的四段式布局 + CheckBoxDelegate
    → RoleService::search_roles_page/count → RoleDao（表 `role`，反引号）
    → 列表 11 列：选择/ID/角色名称/权限标识/显示排序/创建时间/创建者/更新者/状态/备注/操作
 新增 → requireSuperAdmin → RoleAddDlg::setRole(nullptr) → confirmSuperAdminWriteAsync
@@ -537,7 +545,7 @@ RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDel
  → 点确定立即 close() 弹窗；线程池 UserService::insertUser / updateUser
    ← 超管兜底；账号/昵称/手机号唯一 + 格式校验
  → UserDao::insert_user / update_user   ← 全字段写入；空手机号/生日写 NULL
- → done 回 GUI 线程弹通知 → sig_saved() → UserManagement::on_Renovate_clicked → 重新查页刷新
+ → done 回 GUI 线程弹通知 → sig_saved() → UserMgrPage::on_Renovate_clicked → 重新查页刷新
 ```
 
 > 登录页 `register_user` 是「昵称当参数、随机生成 12 位账号」的自助注册；管理端 `insertUser` 由超管自定义账号、昵称、密码、角色和状态，二者互不复用。账号唯一性在 `insertUser` 里直接查 Dao —— `UserService::searchUser_name` 带有「必须 12 位」的登录页约束，不能拿来做管理端校验。
@@ -545,7 +553,7 @@ RoleManagement 构造 → 复用 UserManagement 的四段式布局 + CheckBoxDel
 **③ 写操作与权限（以删除用户为例）**
 
 ```
-UserManagement 操作列 ButtonDelegate::clicked(index, 2)
+UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
  → ContextHolder::requireSuperAdmin("删除用户")   ← UI 闸门，非超管弹 MsgBox 提醒并返回 false
  → MsgBox 确认 → Ok_clicked 回调内 isSuperAdmin() 二次兜底
  → AsyncDb::run(this, job, done)                  ← 写库丢 QThreadPool，界面不卡
@@ -555,7 +563,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
    ← done 回 GUI 线程弹通知 + on_searchBtn_clicked() 触发新一轮异步查询
 ```
 
-`MenuMgrPage` 的增 / 改 / 删、`UserManagement` 的新增 / 修改 / 删除 / 批量删除、`RoleManagement` 的增删改走同一套「**UI 闸门 + 业务层静默拒绝**」双保险。超管的所有写操作在真正落库前还要过 `MsgBox::Warning` 警告确认，取消则不执行；管理端写操作走 `ContextHolder::confirmSuperAdminWriteAsync()`：点确定立即关掉原弹窗，写库交给 `QThreadPool`，期间界面照常操作，完成后用 `Qt::QueuedConnection` 把结果投回 GUI 线程再弹通知、刷新页面。角色批量删除在后台逐条捕获异常，内置系统角色不可删不影响其余角色。`UserAddDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
+`MenuMgrPage` 的增 / 改 / 删、`UserMgrPage` 的新增 / 修改 / 删除 / 批量删除、`RoleMgrPage` 的增删改走同一套「**UI 闸门 + 业务层静默拒绝**」双保险。超管的所有写操作在真正落库前还要过 `MsgBox::Warning` 警告确认，取消则不执行；管理端写操作走 `ContextHolder::confirmSuperAdminWriteAsync()`：点确定立即关掉原弹窗，写库交给 `QThreadPool`，期间界面照常操作，完成后用 `Qt::QueuedConnection` 把结果投回 GUI 线程再弹通知、刷新页面。角色批量删除在后台逐条捕获异常，内置系统角色不可删不影响其余角色。`UserAddDlg` 另把 `roleBox->setEnabled(isSuperAdmin())`，堵住普通用户改 `remark` 提权。
 
 **所有数据库操作（读 + 写）统一走 `Common/Utils/AsyncDbTask.hpp`：**
 
@@ -577,12 +585,12 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 | `Navigation::routeChanged(routers)` | `HomePage::slot_route_changed`（**页面切换唯一入口**） |
 | `BreadcrumbBar::activated(int)` | `HomePage::onCrumbActivated` |
 | `ClickLabel::enter` / `clicked()` | `HomePage`（弹个人菜单）/ `LoginPage`、`PersonallnfoPage` |
-| `ButtonDelegate::clicked(index, idx)` | `UserManagement`、`MenuMgrPage`（0/1/2 = 新增/修改/删除） |
-| `PagingDevice::pageChanged(int)` | `UserManagement::loadPage` |
+| `ButtonDelegate::clicked(index, idx)` | `UserMgrPage`、`MenuMgrPage`（0/1/2 = 新增/修改/删除） |
+| `PagingDevice::pageChanged(int)` | `UserMgrPage::loadPage` |
 | `MsgBox::Ok_clicked()` | 单条/批量删除确认回调 + `ContextHolder::confirmSuperAdminWrite(Async)` 的超管写操作确认；`ContextHolder::requireSuperAdmin` 的权限提示框**刻意不接** |
 | `AsyncDb::run` / `AsyncDb::query<T>` → `QMetaObject::invokeMethod(context, ..., Qt::QueuedConnection)` | 后台读库/写库结果回 GUI 线程：`done` 里填 model / 弹通知 / `emit sig_saved()`；context 析构时未投递回调自动丢弃 |
-| `UserAddDlg::sig_saved()` | `UserManagement::on_Renovate_clicked`（新增/修改共用，首次创建弹窗时连一次） |
-| `RoleAddDlg::sig_saved()` | `RoleManagement::on_Renovate_clicked`（同上） |
+| `UserAddDlg::sig_saved()` | `UserMgrPage::on_Renovate_clicked`（新增/修改共用，首次创建弹窗时连一次） |
+| `RoleAddDlg::sig_saved()` | `RoleMgrPage::on_Renovate_clicked`（同上） |
 | `MenuAddDlg::sig_saved()` | `MenuMgrPage::on_Renovate_clicked`（新增/新增子菜单/修改三条入口共用） |
 | `PayDlg::finished()` | `Replenishing::clearSelection` |
 | `AvatarChoose::sig_avatar_affirm(QPixmap&)` | `PersonallnfoPage` → `AsyncDb::run` → `UserService::modify_avatar`（后台写库，成功后 GUI 线程 setAvatar） |
@@ -599,13 +607,13 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 | 对象 | 谁拥有 | 代码里的容器 | 规则 |
 | --- | --- | --- | --- |
 | `HomePage`（登录后才有） | `std::unique_ptr` 独占，同时 `addWidget` 进 `ui->HomePageContainer` 布局由 Qt 托管显示 | `MainWindow::m_homePage` | 每次登录 `reset()` 再 `make_unique`，保证路由按新账号加载；`MainWindow` 析构时先 `reset()` 再 `delete ui`；销毁后把 `NotifyTipManager` 视口重设回 `MainWindow`，避免悬空裸指针 |
-| `QStackedWidget` 里的路由页（`Replenishing` / `UserManagement` / `MenuMgrPage` / 占位页） | Qt 父对象树（`addWidget` 接管） | `QMap<QString, QPointer<QWidget>> m_pages` | `QPointer` 只是**弱引用观察**，绝不能用 `unique_ptr`/`shared_ptr`，否则双重释放 |
+| `QStackedWidget` 里的路由页（`Replenishing` / `UserMgrPage` / `MenuMgrPage` / 占位页） | Qt 父对象树（`addWidget` 接管） | `QMap<QString, QPointer<QWidget>> m_pages` | `QPointer` 只是**弱引用观察**，绝不能用 `unique_ptr`/`shared_ptr`，否则双重释放 |
 | 头像菜单弹出的独立窗口（`PersonallnfoPage` / `HelpCenter`） | 标准 C++ 智能指针 | `std::unique_ptr<QWidget> m_personalPage` | 单槽位模板 `showPersonalPage<T>()`：同类复用、异类 `reset()` 销毁旧窗口；**不能设 `WA_DeleteOnClose`**（Qt delete 与 `unique_ptr` 各删一次 → 堆破坏），`close()` 只隐藏 |
 | 复用弹窗（`MsgBox`、`UserAddDlg`、`MenuAddDlg`、`RoleAddDlg`、`PayDlg`、`AvatarChoose`） | `Coating::popup()` 挂成 Coating 子对象 | `QPointer` 观察 | Hide 时被摘 parent，所属页面析构里手动 `delete m_xxxDlg.data()`；复用 `MsgBox` 时每次 `popup` 前先 `disconnect(box, nullptr, this, nullptr)` |
 | `Coating` / `NotifyTipManager` / 各 Service / Dao / `ContextHolder` | `Singleton<T>` 静态裸指针，进程退出才回收 | — | `Coating::setViewPort()` 用 `QObject::destroyed` 信号在父对象删 children **之前** `setParent(nullptr)` 摘钩，避免单例变野指针；`QEvent::Destroy` 不经过 `eventFilter`，不能用它 |
 | `QMenu* m_personalMenu`、`m_model(this)`、`m_pager(ui->pager)` | Qt 父子对象树 | 裸指针（非拥有） | 有 parent 就不上智能指针 |
 
-**使用 `Coating::popup()` 的页面**都要在 `showEvent()` 里 `Coating::instance()->setViewPort(this)`：Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上。`UserManagement`、`MenuMgrPage`、`Replenishing`、`PersonallnfoPage` 均已补。
+**使用 `Coating::popup()` 的页面**都要在 `showEvent()` 里 `Coating::instance()->setViewPort(this)`：Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上。`UserMgrPage`、`MenuMgrPage`、`Replenishing`、`PersonallnfoPage` 均已补。
 
 ### 6.5 单例清单
 
@@ -620,7 +628,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 - **实体前置声明**：`User` / `Menu` / `RouterVo` / `MetaVo` 都是 `struct`，前置声明必须写 `struct`。
 - **UI 结构**：每个 `.ui` 根 widget 下必须先垫一层 plain `QWidget`（如 `bg` / `Function_zone`）承载白底圆角样式，内容控件放进它的布局，不允许直接拼在顶层布局上（顶层是自定义 QWidget 子类，样式表背景默认不生效）。
 - **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `"教职员工"` / `admin` / `common` / `teacher` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。三档角色：`common` 普通用户、`admin` 超级管理员（读写全量）、`teacher` 教职员工（**可读全部菜单但无任何写权限**，靠 `role.role_key` 标识，不需要在 `Function_menu.perms` 里加 teacher）。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部非 admin 菜单，**不再依赖 `role_menu` 逐项命中**；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）仅 admin / teacher 可见。`role_user` 用于识别绑定了 admin / teacher 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单，勾选范围统一取 `GetAssignableMenuList(roleKey)`（admin / teacher 全勾，common 只勾 10 项非 admin）；不可查看的项灰色且不可勾选。权限标识与菜单权限字符都改成 `QComboBox`（`Common/Widgets/PermissionCombo.hpp`，data 才是写库值），角色下拉切换会立刻重算整棵树的勾选，旁边 `help.svg` 问号图标悬停提示「common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限」。保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 现有：common 角色 10 项、admin 角色 15 项；teacher 角色由超管在角色管理里新增，勾选全部 15 项后随 `role` 一起在一个事务里落库。
-- **新增查重只读内存**：角色页从 `RoleManagement::m_pageCache`（翻过的页 + 当前表格行）收 `角色名称 / 权限标识` 集合，菜单页额外保存一份全量菜单树 `MenuMgrPage::m_allMenus`（树形展示无分页器），递归收 `菜单名称` 集合；两个集合分别通过 `RoleAddDlg::setExistingKeys()` / `MenuAddDlg::setExistingNames()` 传给弹窗，在**字段校验后、警告确认前**拦截重复，不为此查数据库。修改态不查重（排除自己）。Service 层原有的唯一性校验保留作绕过界面时的兜底。
+- **新增查重只读内存**：角色页从 `RoleMgrPage::m_pageCache`（翻过的页 + 当前表格行）收 `角色名称 / 权限标识` 集合，菜单页额外保存一份全量菜单树 `MenuMgrPage::m_allMenus`（树形展示无分页器），递归收 `菜单名称` 集合；两个集合分别通过 `RoleAddDlg::setExistingKeys()` / `MenuAddDlg::setExistingNames()` 传给弹窗，在**字段校验后、警告确认前**拦截重复，不为此查数据库。修改态不查重（排除自己）。Service 层原有的唯一性校验保留作绕过界面时的兜底。
 - **搜索/过滤优先走内存**：凡是内存里已有全量数据的（菜单页 `m_allMenus`、角色分配弹窗的源 `m_model`、各页 `m_pageCache`），搜索框 / 筛选下拉 / 查重一律纯内存过滤，不发 query。`MenuMgrPage` 只在进入页面与增删改成功后用 `reloadAllMenus()` 查库刷新全量树；搜索回车和下拉切换调 `on_searchBtn_clicked()` 做内存过滤，复刻 `MenuService::SearchMenu` 的「命中项 + 补祖先」语义（用 `Menu` 浅拷贝承载过滤后的 children，不污染 `m_allMenus`）。`AssignRole` 用 `QSortFilterProxyModel` 过滤视图，隐藏行的勾选状态仍在源 model，差异提交不受影响。
 - **删除用户 = 伪删除**：`UserDao::delete_user_by_id()` 是 `UPDATE ... SET user_state = 0`，整行保留；注销 `unsubscribe_user(id, password, con)` 用一条
   `UPDATE ... SET user_state = 0 WHERE id = ? AND password = ? AND user_state <> 0`
@@ -646,7 +654,7 @@ UserManagement 操作列 ButtonDelegate::clicked(index, 2)
 
 **编译进工程但未使用**：`NavTreeDelegate`（未 `setItemDelegate`，且引用了 qrc 中不存在的 `:/Resource/icons/arrow-*.svg`）、`HoverButton`、`Defer`、`Navigation::navigationChanged`、`MenuService::is_Perm`、`FloatingLayout`（`.h/.cpp` **未加入 CMakeLists.txt**）。
 
-**目录与 Git 状态**：`Module/Home/FunctionMenu/` 那份放错位置的整份副本**已从工作区删除**（Git 里显示 27 个 `D`）；它此前保留了 2026-11-10 权限改动后的原版代码，曾用于逐字恢复被误还原的三个 cpp，删前已确认正本恢复完成。新增的 `Module/FunctionMenu/RoleManagement/AddRole/`、`Module/FunctionMenu/UserManagement/AddUser/` 是未跟踪目录，提交前记得 `git add`。
+**目录与 Git 状态**：`Module/Home/FunctionMenu/` 那份放错位置的整份副本**已从工作区删除**（Git 里显示 27 个 `D`）；它此前保留了 2026-11-10 权限改动后的原版代码，曾用于逐字恢复被误还原的三个 cpp，删前已确认正本恢复完成。新增的 `Module/FunctionMenu/Manage/RoleMgrPage/AddRole/`、`Module/FunctionMenu/Manage/UserMgrPage/AddUser/` 是未跟踪目录，提交前记得 `git add`。
 
 **角色管理待确认项**：`D:/Desktop/role.sql` 只有两条 `INSERT`（`普通用户/common/1`、`超级管理员/admin/2`），没有 `CREATE TABLE`；建表语句按 `Role.hpp` 的列注释推定后写在 `Dao/RoleDao.h` 的注释里，列名已和 INSERT 核对一致。还需确认 `Function_menu` 表里「角色管理」菜单的 `path` 与 `is_active=1`，否则导航里看不到入口（`HomePage::pageForRoute` 已对含 `role` 的路径做兜底）。
 

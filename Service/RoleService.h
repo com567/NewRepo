@@ -10,7 +10,7 @@
 #include <memory>
 
 /*
- * 角色服务层：给 RoleManagement 界面用。
+ * 角色服务层：给 RoleMgrPage 界面用。
  *  - 读操作按登录状态限制可见窗口（maxCount），不加超管闸门；
  *  - 增 / 改 / 删一律先静默校验 ContextHolder::isSuperAdmin()，
  *    与 UserService / MenuService 的只读策略保持一致：

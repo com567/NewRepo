@@ -190,8 +190,15 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		{ QStringLiteral("外链"), QStringLiteral("frame:1") },
 		});
 
-	//搜索框回车、勾选筛选变化时自动查询，不必每次都点搜索按钮
-	connect(ui->searchbox, &QLineEdit::returnPressed, this, &MenuMgrPage::on_searchBtn_clicked);
+	// 输入防抖：连续打字停下 300ms 才过滤；回车/勾选立即生效
+	m_searchTimer.setSingleShot(true);
+	m_searchTimer.setInterval(300);
+	connect(&m_searchTimer, &QTimer::timeout, this, &MenuMgrPage::on_searchBtn_clicked);
+	connect(ui->searchbox, &QLineEdit::textChanged, this, [this] { m_searchTimer.start(); });
+	connect(ui->searchbox, &QLineEdit::returnPressed, this, [this] {
+		m_searchTimer.stop();
+		on_searchBtn_clicked();
+	});
 	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &MenuMgrPage::on_searchBtn_clicked);
 }
 
@@ -290,11 +297,10 @@ void MenuMgrPage::reloadAllMenus()
 void MenuMgrPage::on_searchBtn_clicked()
 {
 	// 搜索/筛选纯内存：直接过滤常驻的 m_allMenus，不发任何 query。
-	if (m_model->rowCount() > 0) {
-		m_model->removeRows(0, m_model->rowCount());
-	}
+	// 不能阻塞 model 信号：QTreeView 依赖 rowsInserted 建行缓存，
+	// 阻塞后树是空的，必须切页重新布局才显示。
+	m_model->removeRows(0, m_model->rowCount());
 
-	// 搜索框 + 多选筛选纯内存组合，不发任何 query
 	MenuFilter filter;
 	filter.name = ui->searchbox->text().trimmed();
 	filter.values = ui->comboBox->checkedValues();

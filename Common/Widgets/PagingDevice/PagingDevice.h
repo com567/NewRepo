@@ -39,11 +39,8 @@ private:
 	//跳页并刷新按钮区；emitSignal = true 时发 pageChanged
 	void gotoPage(int page, bool emitSignal);
 
-	//按当前页/总页数重建页码按钮、刷新导航按钮可用态和"共 N 条"
+	//刷新页码按钮文本/选中态、导航按钮可用态和"共 N 条"
 	void rebuild();
-
-	//清掉旧的页码按钮
-	void clearPageButtons();
 
 	qint64 m_total{ 0 };
 	int m_pageSize{ 10 };

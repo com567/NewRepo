@@ -1,127 +1,85 @@
 #include "NavTreeDelegate.h"
-#include "common/utils/Utils.h"
+#include "Common/Utils/Utils.h"
+
+#include <QApplication>
 #include <QPainter>
-#include <QWidget>
+#include <QStyle>
 
 NavTreeDelegate::NavTreeDelegate(QObject* parent)
 	: QStyledItemDelegate(parent)
 {
 }
 
-NavTreeDelegate::~NavTreeDelegate()
-{
-}
-
 QSize NavTreeDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-	if (!index.parent().isValid()) {
-		return QSize(option.rect.width(), 62);
-	}
-	return QSize(option.rect.width(), 56);
+	return QSize(option.rect.width(), index.parent().isValid() ? 56 : 62);
 }
 
 void NavTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-	auto& rect = option.rect;
-	auto text = index.data(Qt::DisplayRole).toString();
-	auto icon = index.data(Qt::DecorationRole).value<QIcon>();
-	auto treeView = dynamic_cast<QWidget*>(parent());
+	const QRect& rect = option.rect;
+	const QString text = index.data(Qt::DisplayRole).toString();
+	const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
+	const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
 
-	auto font = painter->font();
+	QFont font = painter->font();
 	font.setBold(true);
 	font.setPixelSize(15);
 	painter->setFont(font);
 
-	//顶级item
 	if (!index.parent().isValid()) {
-		QColor currentColor = d.bgColor;
-		//鼠标悬停了
-		if (option.state.testFlag(QStyle::State_MouseOver)) {
-			currentColor = d.hoverColor;
-		}
-		painter->fillRect(rect, currentColor);
+		// 顶级项
+		painter->fillRect(rect, hovered ? d.hoverColor : d.bgColor);
+		painter->drawPixmap(40, rect.y() + (rect.height() - d.iconSize) / 2,
+			icon.pixmap(d.iconSize, d.iconSize));
 
-		//绘制图标
-		painter->drawPixmap(40, rect.y() + (rect.height() - d.iconSize) / 2, icon.pixmap(d.iconSize, d.iconSize));
-
-		//绘制文本
-		currentColor = d.fgColor;
-		//让所有父级Item都变色
-		if (Utils::isParent(m_currentIndex, index)) {
-			currentColor = d.selectFgColor;
-		}
-		//auto parentIndex = m_currentIndex.parent();
-		//while (parentIndex.isValid()) {
-		//	if (parentIndex == index) {
-		//		currentColor = d.selectFgColor;
-		//		break;
-		//	}
-		//	parentIndex = parentIndex.parent();
-		//}
-		//if (m_currentIndex.parent() == index) {
-		//	currentColor = d.selectFgColor;
-		//}
-		painter->setPen(currentColor);
-		//painter->drawText(rect, text, QTextOption(Qt::AlignCenter));
-		auto th = painter->fontMetrics().height();
-		painter->drawText(40 + d.iconSize + 10, rect.y() + (rect.height() - th) / 2 + th - 3, text);
+		const QColor fg = Utils::isParent(m_currentIndex, index)
+			? d.selectFgColor : d.fgColor;
+		painter->setPen(fg);
+		const int th = painter->fontMetrics().height();
+		painter->drawText(40 + d.iconSize + 10,
+			rect.y() + (rect.height() - th) / 2 + th - 3, text);
 	}
-	//子级item
 	else {
-		int parentCount = Utils::parentCount(index);
-		QColor currentColor = d.childBgColor;
-		//鼠标悬停了
-		if (option.state.testFlag(QStyle::State_MouseOver)) {
-			currentColor = d.childHoverColor;
-		}
-		painter->fillRect(rect, currentColor);
-
-
-		auto th = painter->fontMetrics().height();
+		// 子级项
+		painter->fillRect(rect, hovered ? d.childHoverColor : d.childBgColor);
+		const int parentCount = Utils::parentCount(index);
+		const int th = painter->fontMetrics().height();
 		QPoint textPos;
-		//绘制图标
-		if (!icon.isNull()) {
-			painter->drawPixmap(d.xOffset + parentCount * d.iconSize, rect.y() + (rect.height() - d.iconSize) / 2, icon.pixmap(d.iconSize, d.iconSize));
-			textPos = { d.xOffset + d.iconSize + d.spacing + parentCount * d.iconSize, rect.y() + (rect.height() - th) / 2 + th - 3 };
-		}
-		else {
-			textPos = { d.xOffset + parentCount * d.iconSize ,rect.y() + (rect.height() - th) / 2 + th - 3 };
-		}
-		//qDebug() << parentCount;
 
-		//绘制文本
-		currentColor = d.childFgColor;
-		//如果是子级的父级别
-		if (Utils::isParent(m_currentIndex, index)) {
-			currentColor = d.selectFgColor;
+		if (!icon.isNull()) {
+			painter->drawPixmap(d.xOffset + parentCount * d.iconSize,
+				rect.y() + (rect.height() - d.iconSize) / 2,
+				icon.pixmap(d.iconSize, d.iconSize));
+			textPos = { d.xOffset + d.iconSize + d.spacing + parentCount * d.iconSize,
+				rect.y() + (rect.height() - th) / 2 + th - 3 };
 		}
 		else {
-			//如果被选中
-			if (option.state.testFlag(QStyle::State_Selected)) {
-				currentColor = d.childSelectFgColor;
-				if (m_currentIndex != index) {
-					m_currentIndex = index;
-					if (treeView) {
-						treeView->update();
-					}
-				}
-			}
+			textPos = { d.xOffset + parentCount * d.iconSize,
+				rect.y() + (rect.height() - th) / 2 + th - 3 };
 		}
-		painter->setPen(currentColor);
-		//painter->drawText(rect, text, QTextOption(Qt::AlignCenter));
+
+		QColor fg = d.childFgColor;
+		if (Utils::isParent(m_currentIndex, index)) {
+			fg = d.selectFgColor;
+		}
+		else if (option.state.testFlag(QStyle::State_Selected)) {
+			fg = d.childSelectFgColor;
+			// 只更新高亮索引，不在 paint 里调用 update()：
+			// 绘制期间请求重绘容易演变成重绘循环和闪烁，选中变化由视图自身触发重绘。
+			m_currentIndex = index;
+		}
+		painter->setPen(fg);
 		painter->drawText(textPos, text);
 	}
 
-	//绘制展开/折叠标记
+	// 展开/折叠标记：用当前样式的标准图标，不再每帧加载不存在的 qrc 资源
 	if (option.state.testFlag(QStyle::State_Children)) {
-		//展开的
-		if (option.state.testFlag(QStyle::State_Open)) {
-			painter->drawPixmap(QRect(rect.width() - 32, rect.y() + (rect.height() - d.iconSize) / 2, d.iconSize, d.iconSize), QPixmap(":/Resource/icons/arrow-up.svg"));
-		}
-		//折叠的
-		else {
-			painter->drawPixmap(QRect(rect.width() - 32, rect.y() + (rect.height() - d.iconSize) / 2, d.iconSize, d.iconSize), QPixmap(":/Resource/icons/arrow-down.svg"));
-		}
+		const QStyle::StandardPixmap which = option.state.testFlag(QStyle::State_Open)
+			? QStyle::SP_ArrowUp : QStyle::SP_ArrowDown;
+		const QStyle* style = option.widget ? option.widget->style() : QApplication::style();
+		const QPixmap pm = style->standardIcon(which).pixmap(d.iconSize);
+		painter->drawPixmap(rect.right() - d.iconSize - 8,
+			rect.y() + (rect.height() - d.iconSize) / 2, pm);
 	}
 }
-
