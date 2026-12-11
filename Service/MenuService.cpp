@@ -320,7 +320,7 @@ QList<std::shared_ptr<RouterVo>> MenuService::BuildMenus(const QList<std::shared
 
 QString MenuService::InnerLinkReplaceEach(const QString& path)
 {
-	static const char*before[] = {"http://","https://",".","/"};
+	static const char*before[] = {"http://","https://",".","/"};   //NOSONAR 只是剥协议前缀，不发请求
     static const char*after[] = {"","","/","/"};
 	auto str = path;
 	for (int i = 0; i < sizeof(before) / sizeof(before[0]); i++) {

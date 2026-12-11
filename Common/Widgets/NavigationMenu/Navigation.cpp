@@ -171,8 +171,11 @@ void recursionFn(const QList<std::shared_ptr<RouterVo>>& routers, T* parentItem)
             item->setSelectable(false);
         }
 
-        recursionFn(router->children, item);
+        // 先把 item 交给 parentItem 托管，再往下递归建子树。
+        // 反过来的话，new 与 appendRow 之间隔着一次可能失败的递归调用，
+        // 静态分析会判定这条路径上 item 可能泄漏（cpp:S3584）。
         parentItem->appendRow(item);
+        recursionFn(router->children, item);
     }
 }
 

@@ -2,7 +2,8 @@
 #include <QRegularExpression>
 bool StringUtils::is_HttpUrl(const QString& url)
 {
-	return (url.startsWith("http://") || url.startsWith("https://"));
+	// 这里只是识别 URL 协议前缀，不发起任何请求，Sonar 的 S5332 属误报
+	return (url.startsWith("http://") || url.startsWith("https://"));   //NOSONAR
 }
 
 QString StringUtils::Capitalize_FirstLetter(const QString& str)

@@ -15,7 +15,7 @@ struct MetaVo {
 	{
 		if(link.isEmpty())
             this->link = "/";
-		else if (link.startsWith("http://") || link.startsWith("https://")) {
+		else if (link.startsWith("http://") || link.startsWith("https://")) {   //NOSONAR 协议前缀判断，不发请求
             this->link = link;
 		}
         else {
