@@ -2,6 +2,7 @@
 
 #include "ui_RoleMgrPage.h"
 #include "Common/Utils/AsyncDbTask.hpp"
+#include "Common/Widgets/ListStateOverlay/ListStateOverlay.h"
 
 #include <QStandardItemModel>
 #include <QWidget>
@@ -46,6 +47,7 @@ private:
 	Ui::RoleMgrPageClass* ui;
 	QStandardItemModel* m_model{};
 	PagingDevice* m_pager{};
+	ListStateOverlay* m_stateOverlay{};
 	// 新增 / 修改共用同一个弹窗实例，按 setRole(nullptr / 角色) 切态
 	QPointer<RoleAddDlg> m_addDlg{};
 	// 操作列「分配」弹窗（Coating 摘 parent 后手动释放）

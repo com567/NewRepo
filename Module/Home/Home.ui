@@ -83,7 +83,7 @@ border:1px solid #000000;
         </property>
         <property name="styleSheet">
          <string notr="true">#searchButton{
-border:noce;
+border:none;
 image: url(:/Resources/Search.svg);
 }
 #searchButton:hover{

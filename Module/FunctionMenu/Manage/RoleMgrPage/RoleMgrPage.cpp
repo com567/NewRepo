@@ -7,6 +7,7 @@
 #include "Common/Widgets/PagingDevice/PagingDevice.h"
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
+#include <QIcon>
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
 
@@ -17,6 +18,9 @@
 #include <QStandardItem>
 #include <QModelIndex>
 #include <QShowEvent>
+#include <QKeySequence>
+#include <QSettings>
+#include <QShortcut>
 #include <QMouseEvent>
 #include <QHeaderView>
 #include <QComboBox>
@@ -119,6 +123,7 @@ RoleMgrPage::RoleMgrPage(QWidget* parent)
 	ui->Confirm->hide();
 	ui->Cancel->hide();
 	ui->RoleView->setModel(m_model);
+	ui->RoleView->setUniformRowHeights(true);
 	ui->RoleView->setAnimated(true);
 	ui->RoleView->setEditTriggers(QTreeView::NoEditTriggers);
 	ui->RoleView->setSelectionMode(QTreeView::NoSelection);
@@ -129,9 +134,9 @@ RoleMgrPage::RoleMgrPage(QWidget* parent)
 	mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255) });
 
 	auto button = new ButtonDelegate(ui->RoleView);
-	button->addData(QPixmap(":/Resources/assign_roles.svg"), "分配");
-	button->addData(QPixmap(":/Resources/update.svg"), "修改");
-	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
+	button->addDefaultData(QIcon(":/Resources/assign_roles.svg"), "分配");
+	button->addDefaultData(QIcon(":/Resources/update.svg"), "修改");
+	button->addDangerData(QIcon(":/Resources/delete.svg"), "删除");
 
 	connect(button, &ButtonDelegate::clicked, this,
 		[this](const QModelIndex& index, int buttonIndex) {
@@ -234,10 +239,39 @@ RoleMgrPage::RoleMgrPage(QWidget* parent)
 	pagerLay->setContentsMargins(0, 0, 0, 0);
 	pagerLay->addWidget(m_pager);
 	connect(m_pager, &PagingDevice::pageChanged, this, &RoleMgrPage::loadPage);
+	// 每页条数变了，缓存的整页数据全部作废并重新查询
+	connect(m_pager, &PagingDevice::pageSizeChanged, this, [this] {
+		m_pageCache.clear();
+		reload();
+	});
+
+	m_stateOverlay = new ListStateOverlay(ui->RoleView);
+	connect(m_stateOverlay, &ListStateOverlay::retryRequested,
+		this, &RoleMgrPage::on_Renovate_clicked);
+
+	connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated,
+		this, &RoleMgrPage::on_Renovate_clicked);
+	connect(new QShortcut(QKeySequence(Qt::Key_Escape), this), &QShortcut::activated,
+		this, &RoleMgrPage::on_ResetBtn_clicked);
+	connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
+		ui->searchbox->setFocus();
+		ui->searchbox->selectAll();
+	});
+
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("RoleMgrPage"));
+	const QByteArray headerState = settings.value(QStringLiteral("RoleViewHeader")).toByteArray();
+	if (!headerState.isEmpty()) {
+		ui->RoleView->header()->restoreState(headerState);
+	}
+	// 放 restoreState 之后，避免旧配置把操作列宽度带回来裁掉「分配/修改/删除」
+	ui->RoleView->header()->setSectionResizeMode(ColOperation, QHeaderView::ResizeToContents);
 }
 
 RoleMgrPage::~RoleMgrPage()
 {
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("RoleMgrPage"));
+	settings.setValue(QStringLiteral("RoleViewHeader"), ui->RoleView->header()->saveState());
+
 	// 这些弹窗 Hide 时会被 Coating 摘掉 parent，Qt 对象树不再管它们；
 	// 用 QPointer 只是观察，析构时手动释放，避免每次弹窗都泄漏一个对象
 	if (m_addDlg) {
@@ -301,6 +335,7 @@ void RoleMgrPage::reload()
 
 	//条件变了旧页缓存全部作废；总条数和当前页都在后台线程查
 	m_pageCache.clear();
+	m_stateOverlay->setState(ListStateOverlay::State::Loading);
 	const quint64 token = m_querySerial.next();
 	AsyncDb::query<qint64>(this,
 		[keyword = m_keyword, state = m_state, roleName = m_roleName]() {
@@ -311,6 +346,7 @@ void RoleMgrPage::reload()
 				return;
 			}
 			if (!result.ok) {
+				m_stateOverlay->setState(ListStateOverlay::State::Error, result.message);
 				NotifyTipManager::instance()->addNotifyTip(
 					NotifyTipBox::IconType::Error, "查询角色失败");
 				return;
@@ -338,6 +374,9 @@ void RoleMgrPage::requestPage(int page, quint64 token)
 			}
 		}
 		setBatchSelectMode(m_batchSelectMode);
+		m_stateOverlay->setState(roles.isEmpty()
+			? ListStateOverlay::State::Empty
+			: ListStateOverlay::State::Hidden);
 	};
 
 	auto it = m_pageCache.constFind(page);
@@ -351,16 +390,18 @@ void RoleMgrPage::requestPage(int page, quint64 token)
 	const auto state = m_state;
 	const auto roleName = m_roleName;
 	const bool descending = m_descending;
+	const int pageSize = m_pager->pageSize();
 	AsyncDb::query<QList<std::shared_ptr<Role>>>(this,
-		[page, keyword, state, roleName, descending]() {
+		[page, pageSize, keyword, state, roleName, descending]() {
 			return RoleService::instance()->search_roles_page(
-				page, kPageSize, keyword, state, roleName, descending);
+				page, pageSize, keyword, state, roleName, descending);
 		},
 		[this, token, page, fill](const AsyncQueryResult<QList<std::shared_ptr<Role>>>& result) {
 			if (!m_querySerial.isCurrent(token)) {
 				return;
 			}
 			if (!result.ok) {
+				m_stateOverlay->setState(ListStateOverlay::State::Error, result.message);
 				NotifyTipManager::instance()->addNotifyTip(
 					NotifyTipBox::IconType::Error, "查询角色失败");
 				return;

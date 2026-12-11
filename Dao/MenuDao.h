@@ -26,6 +26,13 @@ public:
 	std::shared_ptr<Menu> GetMenuById(quint32 id, const QSqlDatabase& con = getConnection());
 	quint32 NextFreeId(quint32 lo, quint32 hi, const QSqlDatabase& con = getConnection());
 
+	/*
+	 * 是否存在直接子菜单（数据库口径，不依赖内存里的 children）。
+	 * 删除前必须用它兜底：页面上的树是过滤后的浅拷贝，children 可能被裁掉，
+	 * 只看内存会把「有子菜单的父节点」误判成叶子。
+	 */
+	bool hasChildren(quint32 id, const QSqlDatabase& con = getConnection());
+
 	bool insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());
 	bool updateMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());
 	bool DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con = getConnection());

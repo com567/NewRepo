@@ -6,6 +6,7 @@
 #include "Common/Redis/RedisCache.h"
 #include "Common/Utils/StringUtils.h"
 #include "Common/Utils/AsyncDbTask.hpp"
+#include "Common/Utils/PasswordObfuscation.hpp"
 #include "ContextHolder.h"
 #include "Service/UserService.h"
 #include "Domain/Entity/User.hpp"
@@ -59,7 +60,8 @@ LoginPage::LoginPage(QWidget *parent)
 
 
     ui->User_ID_3->setText(config->getValue("Account/account_number").toString());
-    ui->Print_password->setText(config->getValue("Account/password").toString());
+    ui->Print_password->setText(PasswordObfuscation::decode(
+        config->getValue("Account/password").toString()));
     ui->checkBox_1->setChecked(config->getValue("Account/remember_password").toBool());
 }
 
@@ -136,7 +138,7 @@ void LoginPage::on_LoginBtn1_clicked()
 
             config->setValue("Account/account_number", account_number);
             if (ui->checkBox_1->isChecked()) {
-                config->setValue("Account/password", password);
+                config->setValue("Account/password", PasswordObfuscation::encode(password));
                 config->setValue("Account/remember_password", true);
             }
             else {

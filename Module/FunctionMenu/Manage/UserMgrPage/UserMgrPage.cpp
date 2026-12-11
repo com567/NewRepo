@@ -1,6 +1,7 @@
 #include "Common/Widgets/PagingDevice/PagingDevice.h"
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
+#include <QIcon>
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
 #include "AddUser/UserAddDlg.h"
@@ -19,6 +20,9 @@
 #include <QShowEvent>
 #include <QMouseEvent>
 #include <QHeaderView>
+#include <QKeySequence>
+#include <QSettings>
+#include <QShortcut>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QHBoxLayout>
@@ -119,6 +123,8 @@ UserMgrPage::UserMgrPage(QWidget* parent)
 	ui->Confirm->hide();
 	ui->Cancel->hide();
 	ui->UserView->setModel(m_model);
+	// 所有数据行等高，省掉逐行高度计算；委托也是固定行高，不会冲突
+	ui->UserView->setUniformRowHeights(true);
 	ui->UserView->setAnimated(true);
 	ui->UserView->setEditTriggers(QTreeView::NoEditTriggers);
 	ui->UserView->setSelectionMode(QTreeView::NoSelection);
@@ -138,9 +144,9 @@ UserMgrPage::UserMgrPage(QWidget* parent)
 	mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255) });
 
 	auto button = new ButtonDelegate(ui->UserView);
-	button->addData(QPixmap(":/Resources/add.svg"), "新增");
-	button->addData(QPixmap(":/Resources/update.svg"), "修改");
-	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
+	button->addDefaultData(QIcon(":/Resources/add.svg"), "新增");
+	button->addDefaultData(QIcon(":/Resources/update.svg"), "修改");
+	button->addDangerData(QIcon(":/Resources/delete.svg"), "删除");
 
 	connect(button, &ButtonDelegate::clicked, this, [this](const QModelIndex& index, int buttonIndex) {
 		if (!index.isValid())return;
@@ -274,10 +280,40 @@ UserMgrPage::UserMgrPage(QWidget* parent)
 	pagerLay->setContentsMargins(0, 0, 0, 0);
 	pagerLay->addWidget(m_pager);
 	connect(m_pager, &PagingDevice::pageChanged, this, &UserMgrPage::loadPage);
+	// 每页条数变化：数据全在内存，重跑过滤即可，不查库
+	connect(m_pager, &PagingDevice::pageSizeChanged,
+		this, &UserMgrPage::applyFilterAndFill);
+
+	// 列表状态层：加载中 / 空数据 / 失败重试，盖在表格数据区上方
+	m_stateOverlay = new ListStateOverlay(ui->UserView);
+	connect(m_stateOverlay, &ListStateOverlay::retryRequested,
+		this, &UserMgrPage::reload);
+
+	// F5 刷新 / Esc 清空搜索 / Ctrl+F 聚焦搜索框
+	connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated,
+		this, &UserMgrPage::on_Renovate_clicked);
+	connect(new QShortcut(QKeySequence(Qt::Key_Escape), this), &QShortcut::activated,
+		this, &UserMgrPage::on_ResetBtn_clicked);
+	connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
+		ui->searchbox->setFocus();
+		ui->searchbox->selectAll();
+	});
+
+	// 列宽/列顺序持久化：只读一次 QSettings，不碰数据库
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("UserMgrPage"));
+	const QByteArray headerState = settings.value(QStringLiteral("UserViewHeader")).toByteArray();
+	if (!headerState.isEmpty()) {
+		ui->UserView->header()->restoreState(headerState);
+	}
+	// 放 restoreState 之后，避免旧配置把操作列宽度带回来裁掉「新增/修改/删除」
+	ui->UserView->header()->setSectionResizeMode(ColOperation, QHeaderView::ResizeToContents);
 }
 
 UserMgrPage::~UserMgrPage()
 {
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("UserMgrPage"));
+	settings.setValue(QStringLiteral("UserViewHeader"), ui->UserView->header()->saveState());
+
 	// 弹窗 Hide 时会被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
 	if (m_addDlg) {
 		delete m_addDlg.data();
@@ -332,6 +368,7 @@ void UserMgrPage::on_searchBtn_clicked()
 void UserMgrPage::reload()
 {
     // 唯一的查库点：进页 / 增删改成功后拉全量。搜索/筛选/翻页都只用这份内存数据。
+    m_stateOverlay->setState(ListStateOverlay::State::Loading);
     const quint64 token = m_querySerial.next();
     AsyncDb::query<QList<std::shared_ptr<User>>>(this,
         []() { return UserService::instance()->UserList(); },
@@ -340,6 +377,8 @@ void UserMgrPage::reload()
                 return;
             }
             if (!result.ok) {
+                m_stateOverlay->setState(ListStateOverlay::State::Error,
+                    result.message.isEmpty() ? QStringLiteral("加载用户失败") : result.message);
                 NotifyTipManager::instance()->addNotifyTip(
                     NotifyTipBox::IconType::Error, "加载用户失败");
                 return;
@@ -416,6 +455,11 @@ void UserMgrPage::applyFilterAndFill()
 
     m_pager->setTotalCount(m_filteredUsers.size());
     loadPage(1);
+
+    // 查库成功后由这里收口状态：有数据显示列表，没数据给空状态提示
+    m_stateOverlay->setState(m_filteredUsers.isEmpty()
+        ? ListStateOverlay::State::Empty
+        : ListStateOverlay::State::Hidden);
 }
 
 void UserMgrPage::loadPage(int page)
@@ -425,8 +469,9 @@ void UserMgrPage::loadPage(int page)
     // 阻塞后数据虽然进了 model，视图却一个也不画，要等切页/缩放重新布局才看得到。
     m_model->removeRows(0, m_model->rowCount());
     const int total = m_filteredUsers.size();
-    const int start = (page - 1) * kPageSize;
-    for (int i = start; i < start + kPageSize && i < total; ++i) {
+    const int pageSize = m_pager->pageSize();
+    const int start = (page - 1) * pageSize;
+    for (int i = start; i < start + pageSize && i < total; ++i) {
         m_model->appendRow(GetUserItem(m_filteredUsers.at(i)));
     }
     setBatchSelectMode(m_batchSelectMode);

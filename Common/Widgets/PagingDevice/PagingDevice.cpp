@@ -4,6 +4,9 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPolygonF>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QComboBox>
 #include <QToolButton>
 
 namespace {
@@ -20,6 +23,7 @@ namespace {
 	{
 		auto btn = new QToolButton;
 		btn->setToolTip(tip);
+		btn->setAccessibleName(tip);
 		btn->setIconSize(QSize(kNavIconSize, kNavIconSize));
 		btn->setFixedSize(kBtnSize, kBtnSize);
 		btn->setCursor(Qt::PointingHandCursor);
@@ -120,6 +124,25 @@ PagingDevice::PagingDevice(QWidget* parent)
 	lay->addWidget(pagesBox);
 	lay->addWidget(m_nextBtn);
 	lay->addWidget(m_endBtn);
+
+	// 跳页框 + 每页条数：都在同一条分页栏上，不额外占一行
+	m_jumpBox = new QSpinBox(this);
+	m_jumpBox->setRange(1, 1);
+	m_jumpBox->setFixedWidth(76);
+	m_jumpBox->setSuffix(QStringLiteral(" 页"));
+	m_jumpBox->setToolTip(QStringLiteral("输入页码后按回车跳转"));
+	m_jumpBox->setAccessibleName(QStringLiteral("跳至指定页"));
+
+	m_pageSizeBox = new QComboBox(this);
+	m_pageSizeBox->addItem(QStringLiteral("10 条"), 10);
+	m_pageSizeBox->addItem(QStringLiteral("20 条"), 20);
+	m_pageSizeBox->addItem(QStringLiteral("50 条"), 50);
+	m_pageSizeBox->setFixedWidth(80);
+	m_pageSizeBox->setToolTip(QStringLiteral("每页显示条数"));
+	m_pageSizeBox->setAccessibleName(QStringLiteral("每页显示条数"));
+
+	lay->addWidget(m_jumpBox);
+	lay->addWidget(m_pageSizeBox);
 	lay->addStretch(1);
 
 	//按钮样式：作用域限定在本控件内，不污染全局 QSS
@@ -142,6 +165,11 @@ PagingDevice::PagingDevice(QWidget* parent)
 		"#PagingDevice QToolButton:disabled{"
 		" color: rgb(190, 190, 190); background: transparent;"
 		"}");
+	qss << QStringLiteral(
+		"#PagingDevice QSpinBox,#PagingDevice QComboBox{"
+		" border: 1px solid rgb(220,223,230); border-radius: 4px;"
+		" height: 22px; font: 10pt; color: rgb(96,98,102); background: white;"
+		"}");
 	setStyleSheet(qss.join(QLatin1Char(' ')));
 
 	// 页码按钮池：只创建一次，翻页时复用，避免每次重建 + deleteLater 造成短暂重叠
@@ -161,6 +189,9 @@ PagingDevice::PagingDevice(QWidget* parent)
 	connect(m_prevBtn, &QToolButton::clicked, this, [this] { gotoPage(m_page - 1, true); });
 	connect(m_nextBtn, &QToolButton::clicked, this, [this] { gotoPage(m_page + 1, true); });
 	connect(m_endBtn, &QToolButton::clicked, this, [this] { gotoPage(pageCount(), true); });
+	connect(m_jumpBox, &QSpinBox::editingFinished, this, &PagingDevice::onJumpFinished);
+	connect(m_pageSizeBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
+		this, &PagingDevice::onPageSizeChanged);
 
 	rebuild();
 }
@@ -191,7 +222,31 @@ void PagingDevice::setPageSize(int size)
 		return;
 	}
 	m_pageSize = safeSize;
+	const int index = m_pageSizeBox->findData(safeSize);
+	if (index >= 0 && index != m_pageSizeBox->currentIndex()) {
+		// 阻塞的是下拉框自身的信号，不是 view 监听的 model 信号，安全
+		const QSignalBlocker blocker(m_pageSizeBox);
+		m_pageSizeBox->setCurrentIndex(index);
+	}
 	gotoPage(m_page, false);
+}
+
+void PagingDevice::onJumpFinished()
+{
+	gotoPage(m_jumpBox->value(), true);
+}
+
+void PagingDevice::onPageSizeChanged(int)
+{
+	const int size = m_pageSizeBox->currentData().toInt();
+	if (size <= 0 || size == m_pageSize) {
+		return;
+	}
+	m_pageSize = size;
+	// 改每页条数后旧页码没有意义，统一回第一页
+	m_page = 1;
+	rebuild();
+	emit pageSizeChanged(size);
 }
 
 void PagingDevice::setCurrentPage(int page)
@@ -222,14 +277,19 @@ void PagingDevice::gotoPage(int page, bool emitSignal)
 
 void PagingDevice::rebuild()
 {
+	const int pages = pageCount();
+
 	//总记录数 + 当前页/总页数始终显示（哪怕只有 1 页也照样显示）
 	m_totalLabel->setText(QStringLiteral("共 %1 条   第 %2/%3 页")
 		.arg(m_total)
 		.arg(m_page)
-		.arg(pageCount()));
+		.arg(pages));
+
+	//跳页框始终跟当前页/总页数一致；setValue 不会触发 editingFinished
+	m_jumpBox->setRange(1, pages);
+	m_jumpBox->setValue(m_page);
 
 	//滑动窗口：最多显示 10 个页码，当前页尽量居中，靠边时不越界
-	const int pages = pageCount();
 	const int count = qMin(kMaxPageButtons, pages);
 	int start = qMin(m_page - count / 2, pages - count + 1);
 	start = qMax(1, start);
@@ -244,6 +304,7 @@ void PagingDevice::rebuild()
 		const int n = start + i;
 		btn->setProperty("page", n);
 		btn->setText(QString::number(n));
+		btn->setAccessibleName(QStringLiteral("第 %1 页").arg(n));
 		btn->setChecked(n == m_page);
 		btn->show();
 	}

@@ -163,13 +163,60 @@ bool MenuService::DeleteMenu(const std::shared_ptr<Menu>& menu)
 	if (!menu) {
 		return false;
 	}
-	if (menu->children.size() > 0) {
+	// 严格限制：只允许删叶子节点。内存里的 children 只作快速判断，
+	// 最终以数据库为准——页面上的树是过滤后的浅拷贝，children 可能是空的。
+	if (menu->children.size() > 0 || MenuDao::instance()->hasChildren(menu->function_id)) {
 		return false;
 	}
 	// 删菜单同事务清 role_menu，防止 ID 回收复用后旧角色意外获得新菜单权限
 	const bool ok = MenuDao::instance()->deleteMenuWithPairs(menu);
 	if (ok) RedisCache::instance()->invalidateMenus();
 	return ok;
+}
+
+bool MenuService::DeleteMenus(const QList<quint32>& ids, QString* message)
+{
+	auto setMessage = [message](const QString& text) {
+		if (message) {
+			*message = text;
+		}
+	};
+	if (!ContextHolder::isSuperAdmin()) {
+		setMessage(QStringLiteral("没有权限执行该操作"));
+		return false;
+	}
+	if (ids.isEmpty()) {
+		setMessage(QStringLiteral("请先勾选要删除的菜单"));
+		return false;
+	}
+
+	auto* dao = MenuDao::instance();
+	// 先整批校验，只要有一个节点带子菜单就整批拒绝（超管也不例外）。
+	// 拒绝而不是跳过：否则用户以为全删了，实际只删了一部分。
+	for (const quint32 id : ids) {
+		if (dao->hasChildren(id)) {
+			const auto menu = dao->GetMenuById(id);
+			setMessage(QStringLiteral("「%1」下还有子菜单，请先删除它下面所有子菜单")
+				.arg(menu ? menu->function_name : QString::number(id)));
+			return false;
+		}
+	}
+
+	int deleted = 0;
+	for (const quint32 id : ids) {
+		auto menu = std::make_shared<Menu>();
+		menu->function_id = id;
+		if (dao->deleteMenuWithPairs(menu)) {
+			++deleted;
+		}
+	}
+	if (deleted > 0) {
+		RedisCache::instance()->invalidateMenus();
+	}
+	setMessage(deleted == ids.size()
+		? QStringLiteral("成功删除 %1 个菜单").arg(deleted)
+		: QStringLiteral("部分删除失败，成功删除 %1/%2 个菜单").arg(deleted).arg(ids.size()));
+	return deleted == ids.size();
 }
 
 //判断 target 是否在 subtree 内（含 subtree 自己）

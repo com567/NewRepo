@@ -5,6 +5,7 @@
 #include <memory>
 
 class HomePage;
+class QCloseEvent;
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindowClass; };
@@ -17,6 +18,9 @@ class MainWindow : public QWidget
 public:
 	MainWindow(QWidget *parent = nullptr);
 	~MainWindow();
+
+protected:
+	void closeEvent(QCloseEvent* event) override;
 
 private:
 	/* 登录成功后才创建主页：路由在 HomePage 构造时按当前登录用户加载。 */

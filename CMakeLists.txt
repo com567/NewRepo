@@ -60,6 +60,12 @@ set(PROJECT_SOURCES
 	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/AssignRole/AssignRole.cpp
 	Module/FunctionMenu/Manage/RoleMgrPage/AddRole/AssignRole/AssignRole.ui
 
+	Module/FunctionMenu/Manage/DeptMgrPage/DeptMgrPage.h
+	Module/FunctionMenu/Manage/DeptMgrPage/DeptMgrPage.cpp
+	Module/FunctionMenu/Manage/DeptMgrPage/DeptMgrPage.ui
+	Module/FunctionMenu/Manage/DeptMgrPage/AddDept/DeptAddDlg.h
+	Module/FunctionMenu/Manage/DeptMgrPage/AddDept/DeptAddDlg.cpp
+	Module/FunctionMenu/Manage/DeptMgrPage/AddDept/DeptAddDlg.ui
 
 
     Module/FunctionMenu/Replenishing/Replenishing.h
@@ -89,6 +95,7 @@ set(PROJECT_SOURCES
     Common/Delegate/MappingDelegate.cpp
     Common/Delegate/ButtonDelegate.h
     Common/Delegate/ButtonDelegate.cpp
+    Common/Delegate/TreeCheckDelegate.h
 
     Common/Notify/NotifyTipBox.h
     Common/Notify/NotifyTipBox.cpp
@@ -118,6 +125,8 @@ set(PROJECT_SOURCES
     Common/Widgets/IconButton/IconButton.cpp
 	Common/Widgets/PagingDevice/PagingDevice.cpp
 	Common/Widgets/PagingDevice/PagingDevice.h
+	Common/Widgets/ListStateOverlay/ListStateOverlay.h
+	Common/Widgets/ListStateOverlay/ListStateOverlay.cpp
 
 
 
@@ -140,6 +149,8 @@ set(PROJECT_SOURCES
 
     Dao/MenuDao.h
     Dao/MenuDao.cpp
+    Dao/DeptDao.h
+    Dao/DeptDao.cpp
     Dao/UserDao.h
     Dao/UserDao.cpp
     Dao/DatabaseMap.h
@@ -157,6 +168,8 @@ set(PROJECT_SOURCES
     Service/UserService.cpp
     Service/MenuService.h
     Service/MenuService.cpp
+    Service/DeptService.h
+    Service/DeptService.cpp
     Service/RoleService.h
     Service/RoleService.cpp
     

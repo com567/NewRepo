@@ -330,6 +330,20 @@ bool MenuDao::insertMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& 
 	return true;
 }
 
+bool MenuDao::hasChildren(quint32 id, const QSqlDatabase& con)
+{
+	QSqlQuery query(con);
+	if (!query.prepare(QStringLiteral("SELECT COUNT(*) FROM Function_menu WHERE parent_id = ?"))) {
+		return false;
+	}
+	query.addBindValue(id);
+	if (!query.exec() || !query.next()) {
+		qDebug() << "MenuDao::hasChildren failed:" << query.lastError().text();
+		return false;
+	}
+	return query.value(0).toInt() > 0;
+}
+
 bool MenuDao::DeleteMenu(const std::shared_ptr<Menu>& menu, const QSqlDatabase& con)
 {
 	if (!menu) {

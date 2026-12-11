@@ -1,7 +1,8 @@
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Delegate/ButtonDelegate.h"
+#include "Common/Delegate/TreeCheckDelegate.h"
+#include <QIcon>
 #include "Common/Widgets/MsgBox/MsgBox.h"
-#include "Common/Widgets/IconButton/IconButton.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
 #include "ContextHolder.h"
@@ -11,8 +12,15 @@
 #include <QStandardItem>
 #include <QModelIndex>
 #include <QShowEvent>
+#include <QKeySequence>
+#include <QSettings>
+#include <QShortcut>
 
 namespace {
+	// 行上 id 的自定义 role：勾选状态用 Qt 原生 CheckStateRole，
+	// 但「勾的是哪一行」还得靠它，不能从显示文本反推
+	constexpr int kRowIdRole = Qt::UserRole + 10;
+
 	// 多选筛选的每个 value 形如 "active:1" / "frame:0" / "perm:admin"。
 	// 同组（前缀相同）内是 OR：选了「正常+禁用」等于不筛状态；不同组之间是 AND。
 	struct MenuFilter {
@@ -89,28 +97,28 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	,m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
+	ui->Confirm->hide();
+	ui->Cancel->hide();
 	ui->MenuView->setModel(m_model);
+	ui->MenuView->setUniformRowHeights(true);
 	ui->MenuView->setAnimated(true);
 	ui->MenuView->setEditTriggers(QTreeView::NoEditTriggers);
 	ui->MenuView->setSelectionMode(QTreeView::NoSelection);
 	ui->MenuView->header()->setSectionResizeMode(QHeaderView::ResizeMode::Stretch);
-
-	//搜索按钮：IconButton，图标在左文字在右，悬停手型
-	ui->searchBtn->setIcon(QIcon(":/Resources/Search.svg"));
-	ui->searchBtn->setIconSize(QSize(16, 16));
-	ui->searchBtn->setSpacing(8);
 
 	auto mapping = new MappingDelegate(ui->MenuView);
 	mapping->addMapping({ "0","禁用",QColor(255,237,237),QColor(255,73,73),QColor(255,219,219)});
     mapping->addMapping({ "1","正常",QColor(232,244,255),QColor(91,162,232),QColor(24,144,255)});
 
 	auto button = new ButtonDelegate(ui->MenuView); 
-	button->addData(QPixmap(":/Resources/add.svg"), "新增");
-	button->addData(QPixmap(":/Resources/update.svg"), "修改");
-	button->addData(QPixmap(":/Resources/delete.svg"), "删除");
+	button->addDefaultData(QIcon(":/Resources/add.svg"), "新增");
+	button->addDefaultData(QIcon(":/Resources/update.svg"), "修改");
+	button->addDangerData(QIcon(":/Resources/delete.svg"), "删除");
 
 	connect(button, &ButtonDelegate::clicked, this, [this](const QModelIndex& index, int buttonIndex) {
 		if (!index.isValid())return;
+		// 勾选模式下只让用户勾选，不让误点行内按钮改数据
+		if (m_batchSelectMode)return;
 		auto menu = index.data(Qt::UserRole).value<std::shared_ptr<Menu>>();
 		// 菜单的增删改都属于写操作，统一走 ContextHolder 的超管闸门
 		if (buttonIndex == 0) {
@@ -123,9 +131,19 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		}
 		else if (buttonIndex == 2) {
 			if (!ContextHolder::requireSuperAdmin(QStringLiteral("删除菜单"))) return;
+			// 严格限制：有子菜单的不能删（连超管也不行）。用未过滤的全量树判断，
+			// 页面上的节点是过滤后的浅拷贝，children 可能被裁空。
+			const auto node = findMenuInAll(menu->function_id);
+			if (node && !node->children.isEmpty()) {
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning,
+					QStringLiteral("「%1」下还有 %2 个子菜单，请先删除子菜单")
+					.arg(node->function_name).arg(node->children.size()));
+				return;
+			}
 			auto box = m_delMsgBox();
 			// 确认框是复用的，先断开上次连接，避免 Ok_clicked 槽累积
 			QObject::disconnect(box.data(), nullptr, this, nullptr);
+			box->setText(QStringLiteral("确定要删除菜单「%1」吗？").arg(menu->function_name));
 			Coating::instance()->popup(box);
 			connect(box, &MsgBox::Ok_clicked, this, [this, menu] {
 				// 内部回调静默拒绝，业务层 MenuService 还会再兜一道
@@ -153,8 +171,28 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 	
 	ui->MenuView->setItemDelegateForColumn(9,button); // 将委托设置到第 10 列（"操作"）
 	ui->MenuView->setItemDelegateForColumn(7,mapping);
+	// 首列（树列）的勾选委托：批量模式下整格可点，复选框跟着缩进走
+	ui->MenuView->setItemDelegateForColumn(0, new TreeCheckDelegate(ui->MenuView));
 
 	Coating::instance()->setViewPort(this);
+
+	// 批量删除：delete_batch 走自动连接的 on_delete_batch_clicked，
+	// 确定/取消在这里显式连（与用户管理页一致）
+	connect(ui->Cancel, &QPushButton::clicked, this, [this] { setBatchSelectMode(false); });
+	connect(ui->Confirm, &QPushButton::clicked, this, &MenuMgrPage::confirmBatchDelete);
+
+	// 批量模式下点到「有子菜单的父节点」不会有复选框，给一句解释，
+	// 不然用户会以为勾选功能坏了
+	connect(ui->MenuView, &QTreeView::clicked, this, [this](const QModelIndex& index) {
+		if (!m_batchSelectMode || !index.isValid() || index.column() != 0) {
+			return;
+		}
+		if (index.flags() & Qt::ItemIsUserCheckable) {
+			return;
+		}
+		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning,
+			QStringLiteral("该菜单下还有子菜单，请先删除子菜单；批量删除只支持叶子节点"));
+	});
 
 	m_model->setHorizontalHeaderLabels({
 		"ID","名称","权限","父ID","菜单类型","是否为外链(1是/0否)","是否可见(1是/0否)","菜单状态","路径","操作"
@@ -200,10 +238,34 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 		on_searchBtn_clicked();
 	});
 	connect(ui->comboBox, &MultiSelectComboBox::checkedChanged, this, &MenuMgrPage::on_searchBtn_clicked);
+
+	m_stateOverlay = new ListStateOverlay(ui->MenuView);
+	connect(m_stateOverlay, &ListStateOverlay::retryRequested,
+		this, &MenuMgrPage::reloadAllMenus);
+
+	connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated,
+		this, &MenuMgrPage::on_Renovate_clicked);
+	connect(new QShortcut(QKeySequence(Qt::Key_Escape), this), &QShortcut::activated,
+		this, &MenuMgrPage::on_ResetBtn_clicked);
+	connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
+		ui->searchbox->setFocus();
+		ui->searchbox->selectAll();
+	});
+
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("MenuMgrPage"));
+	const QByteArray headerState = settings.value(QStringLiteral("MenuViewHeader")).toByteArray();
+	if (!headerState.isEmpty()) {
+		ui->MenuView->header()->restoreState(headerState);
+	}
+	// 放 restoreState 之后，避免旧配置把操作列宽度带回来裁掉「新增/修改/删除」
+	ui->MenuView->header()->setSectionResizeMode(9, QHeaderView::ResizeToContents);
 }
 
 MenuMgrPage::~MenuMgrPage()
 {
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("MenuMgrPage"));
+	settings.setValue(QStringLiteral("MenuViewHeader"), ui->MenuView->header()->saveState());
+
 	// 弹窗 Hide 时被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
 	if (m_addDlg) {
 		delete m_addDlg.data();
@@ -218,7 +280,10 @@ static QList<QStandardItem*>GetMenuItem(const std::shared_ptr<Menu>& menu) {
 	}
 
 	QList<QStandardItem*> itemlist;
-	itemlist.append(new QStandardItem(QString::number(menu->function_id)));
+	auto idItem = new QStandardItem(QString::number(menu->function_id));
+	// 首列同时承载勾选和 id：删除时按 id 收集，不能从显示文本反推
+	idItem->setData(menu->function_id, kRowIdRole);
+	itemlist.append(idItem);
 
 	itemlist.append(new QStandardItem(menu->function_name));
 
@@ -274,9 +339,41 @@ static void recursionFn(const QList<std::shared_ptr<Menu>>& menus, QStandardItem
 		}
 }
 
+// 在全量树里按 id 找节点（递归），没找到返回空
+static std::shared_ptr<Menu> findMenuById(const QList<std::shared_ptr<Menu>>& menus, quint32 id)
+{
+	for (const auto& menu : menus) {
+		if (!menu) {
+			continue;
+		}
+		if (menu->function_id == id) {
+			return menu;
+		}
+		if (auto hit = findMenuById(menu->children, id)) {
+			return hit;
+		}
+	}
+	return {};
+}
+
+// 递归收集被勾选的行 id（勾选状态在首列的原生复选框上）
+static void collectCheckedIds(QStandardItem* item, QList<quint32>& ids)
+{
+	if (!item) {
+		return;
+	}
+	if (item->checkState() == Qt::Checked) {
+		ids.append(item->data(kRowIdRole).toUInt());
+	}
+	for (int row = 0; row < item->rowCount(); ++row) {
+		collectCheckedIds(item->child(row, 0), ids);
+	}
+}
+
 void MenuMgrPage::reloadAllMenus()
 {
 	// 唯一需要查库的地方：首次加载 / 增删改成功后刷新内存全量树。
+	m_stateOverlay->setState(ListStateOverlay::State::Loading);
 	const quint64 token = m_querySerial.next();
 	AsyncDb::query<QList<std::shared_ptr<Menu>>>(this,
 		[]() { return MenuService::instance()->GetMenuTree(); },
@@ -285,6 +382,7 @@ void MenuMgrPage::reloadAllMenus()
 				return;
 			}
 			if (!result.ok) {
+				m_stateOverlay->setState(ListStateOverlay::State::Error, result.message);
 				NotifyTipManager::instance()->addNotifyTip(
 					NotifyTipBox::IconType::Error, "加载菜单失败");
 				return;
@@ -317,6 +415,10 @@ void MenuMgrPage::on_searchBtn_clicked()
 		recursionFn(menu->children, item.first());
 		m_model->appendRow(item);
 	}
+
+	m_stateOverlay->setState(m_model->rowCount() == 0
+		? ListStateOverlay::State::Empty
+		: ListStateOverlay::State::Hidden);
 }
 
 void MenuMgrPage::on_Exploded_clicked(bool checked)
@@ -345,6 +447,11 @@ void MenuMgrPage::on_Add_clicked()
 
 void MenuMgrPage::on_Renovate_clicked()
 {
+	// 勾选模式下刷新会重建所有行、把勾选冲掉，直接忽略（按钮此时也是禁用的，
+	// 这里兜住 F5 快捷键）
+	if (m_batchSelectMode) {
+		return;
+	}
 	// 增删改成功后数据变了，这时才查库刷新内存全量树
 	reloadAllMenus();
 }
@@ -356,6 +463,10 @@ void MenuMgrPage::showEvent(QShowEvent* event)
 	// 否则权限提示/删除确认框会显示到别的页面上（与 Replenishing 页同款处理）
 	Coating::instance()->setViewPort(this);
 	// 进入页面时查库刷新一次内存全量树；此后搜索/筛选都在内存里做
+	// 刷新会重建所有行、勾选状态全丢，所以先把批量模式退干净
+	if (m_batchSelectMode) {
+		setBatchSelectMode(false);
+	}
 	reloadAllMenus();
 }
 
@@ -399,10 +510,149 @@ void MenuMgrPage::openEditDlg(const std::shared_ptr<Menu>& menu)
 
 void MenuMgrPage::on_ResetBtn_clicked()
 {
+	// 勾选模式下 Esc / 重置当作「退出批量模式」，不要把筛选条件也一起清了
+	if (m_batchSelectMode) {
+		setBatchSelectMode(false);
+		return;
+	}
 	ui->searchbox->clear();
 	ui->comboBox->clearChecked();
 	// clearChecked 不发信号，这里补一次刷新
 	on_searchBtn_clicked();
+}
+
+std::shared_ptr<Menu> MenuMgrPage::findMenuInAll(quint32 id) const
+{
+	return findMenuById(m_allMenus, id);
+}
+
+void MenuMgrPage::setRowCheckable(QStandardItem* item, bool enabled)
+{
+	if (!item) {
+		return;
+	}
+	// 有子菜单的节点不给勾选框：它本来就删不掉，勾上只会被整批拒绝。
+	// 是否算叶子以未过滤的全量树为准（页面上的节点 children 可能被裁空）。
+	bool canCheck = false;
+	if (enabled) {
+		const auto node = findMenuInAll(item->data(kRowIdRole).toUInt());
+		canCheck = node && node->children.isEmpty();
+	}
+	item->setCheckable(canCheck);
+	if (!canCheck) {
+		item->setCheckState(Qt::Unchecked);
+	}
+	for (int row = 0; row < item->rowCount(); ++row) {
+		setRowCheckable(item->child(row, 0), enabled);
+	}
+}
+
+void MenuMgrPage::setBatchSelectMode(bool enabled)
+{
+	m_batchSelectMode = enabled;
+
+	// 勾选能力挂在首列（树列）上：原生复选框跟着缩进走，不会压到展开箭头；
+	// 退出批量模式时清掉状态，平时看起来和原来一样
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		setRowCheckable(m_model->item(row, 0), enabled);
+	}
+	if (auto* delegate = ui->MenuView->itemDelegateForColumn(0)) {
+		static_cast<TreeCheckDelegate*>(delegate)->setCheckable(enabled);
+	}
+
+	ui->Confirm->setVisible(enabled);
+	ui->Cancel->setVisible(enabled);
+	ui->SearchBar->setEnabled(!enabled);   // 勾选期间禁止改筛选，否则行重建会丢勾选
+	ui->Add->setEnabled(!enabled);
+	ui->Exploded->setEnabled(!enabled);
+	ui->Renovate->setEnabled(!enabled);
+	ui->Hide->setEnabled(!enabled);
+	ui->delete_batch->setEnabled(!enabled);
+
+	ui->MenuView->viewport()->update();
+}
+
+QList<quint32> MenuMgrPage::checkedMenuIds() const
+{
+	QList<quint32> ids;
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		collectCheckedIds(m_model->item(row, 0), ids);
+	}
+	return ids;
+}
+
+void MenuMgrPage::on_delete_batch_clicked()
+{
+	// 批量删除同样是写操作，普通用户点了只给提示
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除菜单"))) {
+		return;
+	}
+	setBatchSelectMode(!m_batchSelectMode);
+}
+
+void MenuMgrPage::confirmBatchDelete()
+{
+	// 超管才可能进入勾选模式，这里再兜一道，防止绕过 UI 直接触发
+	if (!ContextHolder::requireSuperAdmin(QStringLiteral("批量删除菜单"))) {
+		setBatchSelectMode(false);
+		return;
+	}
+
+	const auto ids = checkedMenuIds();
+	if (ids.isEmpty()) {
+		NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning,
+			QStringLiteral("请先勾选要删除的菜单"));
+		return;
+	}
+
+	// 整批校验：只要有一个勾选项还有子菜单就整批拒绝（超管也不例外）。
+	// 跳过的话用户会以为全删了，实际只删了一部分。
+	for (const quint32 id : ids) {
+		const auto node = findMenuInAll(id);
+		if (node && !node->children.isEmpty()) {
+			NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Warning,
+				QStringLiteral("「%1」下还有 %2 个子菜单，请先删除它下面所有子菜单")
+				.arg(node->function_name).arg(node->children.size()));
+			return;
+		}
+	}
+
+	if (m_batchDeleteBox) {
+		m_batchDeleteBox->deleteLater();
+	}
+	auto* box = new MsgBox(MsgBox::Warning);
+	box->setText(QStringLiteral("确定删除选中的 %1 个菜单吗？").arg(ids.size()));
+	m_batchDeleteBox = box;
+
+	connect(box, &MsgBox::Ok_clicked, this, [this, box, ids] {
+		if (!ContextHolder::isSuperAdmin()) {
+			m_batchDeleteBox = nullptr;
+			box->deleteLater();
+			setBatchSelectMode(false);
+			return;
+		}
+		// 点确定立即收起弹窗、退出勾选模式，删库丢后台线程
+		m_batchDeleteBox = nullptr;
+		box->deleteLater();
+		setBatchSelectMode(false);
+
+		AsyncDb::run(this,
+			[ids]() -> AsyncWriteResult {
+				QString message;
+				const bool ok = MenuService::instance()->DeleteMenus(ids, &message);
+				return { ok, message };
+			},
+			[this](const AsyncWriteResult& result) {
+				NotifyTipManager::instance()->addNotifyTip(
+					result.ok ? NotifyTipBox::IconType::Success : NotifyTipBox::IconType::Error,
+					result.message);
+				if (result.ok) {
+					reloadAllMenus();
+				}
+			});
+	});
+
+	Coating::instance()->popup(box);
 }
 
 

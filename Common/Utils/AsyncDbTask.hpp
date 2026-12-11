@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
@@ -10,6 +12,7 @@
 
 #include <exception>
 #include <functional>
+#include <memory>
 #include <utility>
 
 /*
@@ -55,20 +58,22 @@ public:
 
 	void run() override
 	{
-		AsyncWriteResult result;
+		// 用 shared_ptr 承载结果：invokeMethod 排队的 lambda 只复制一个指针，
+		// 大 QList 不再因为跨线程投递被整份复制。
+		auto result = std::make_shared<AsyncWriteResult>();
 		try {
 			if (m_job) {
-				result = m_job();
+				*result = m_job();
 			}
 		}
 		catch (const std::exception& e) {
-			result = { false, QString::fromUtf8(e.what()) };
+			*result = { false, QString::fromUtf8(e.what()) };
 		}
 		catch (...) {
-			result = { false, QStringLiteral("未知错误") };
+			*result = { false, QStringLiteral("未知错误") };
 		}
 
-		// 值捕获：任务对象跑完就 deleteLater，回调里不能依赖它。
+		// 值捕获 shared_ptr：任务对象跑完就 deleteLater，回调里不能依赖它。
 		// m_context 用 QPointer：弹窗 close() 后被页面 delete 时，不能向野指针投递结果。
 		const auto done = m_done;
 		QObject* context = m_context.data();
@@ -78,7 +83,7 @@ public:
 		QMetaObject::invokeMethod(context,
 			[done, result]() {
 				if (done) {
-					done(result);
+					done(*result);
 				}
 			}, Qt::QueuedConnection);
 	}
@@ -93,6 +98,8 @@ template <typename T>
 class DbQueryTask : public QRunnable
 {
 public:
+	static constexpr qint64 kSlowQueryMs = 200;
+
 	using Job = std::function<T()>;
 	using Done = std::function<void(const AsyncQueryResult<T>&)>;
 
@@ -106,18 +113,26 @@ public:
 
 	void run() override
 	{
-		AsyncQueryResult<T> result;
+		auto result = std::make_shared<AsyncQueryResult<T>>();
+		QElapsedTimer timer;
+		timer.start();
 		try {
 			if (m_job) {
-				result.value = m_job();
-				result.ok = true;
+				result->value = m_job();
+				result->ok = true;
 			}
 		}
 		catch (const std::exception& e) {
-			result.message = QString::fromUtf8(e.what());
+			result->message = QString::fromUtf8(e.what());
 		}
 		catch (...) {
-			result.message = QStringLiteral("未知错误");
+			result->message = QStringLiteral("未知错误");
+		}
+
+		// 慢查询埋点：超过阈值直接告警，便于定位后续退化；只读计时不碰 UI
+		const qint64 elapsed = timer.elapsed();
+		if (elapsed > kSlowQueryMs) {
+			qWarning().nospace() << "[AsyncDb] slow query " << elapsed << "ms";
 		}
 
 		const auto done = m_done;
@@ -128,7 +143,7 @@ public:
 		QMetaObject::invokeMethod(context,
 			[done, result]() {
 				if (done) {
-					done(result);
+					done(*result);
 				}
 			}, Qt::QueuedConnection);
 	}

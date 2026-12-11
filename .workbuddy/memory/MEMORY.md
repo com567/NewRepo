@@ -7,11 +7,17 @@
 ## UI 准则
 - `.ui` 顶层 widget 下垫一层 plain QWidget（`bg`/`Function_zone`）承载白底圆角样式；顶层 QWidget 子类样式表背景默认不生效。cpp 里 `setAttribute(Qt::WA_StyledBackground)`；必填项富文本红 `*` `rgb(255,0,0)`。
 - **禁止 `QSignalBlocker blocker(model)` 包住 `removeRows + appendRow`**：`QTreeView/QTableView` 靠 `rowsInserted` 建行缓存，阻塞后数据进了 model 但视图空白，切页/隐藏再显示才出现（表现为"打开管理页看不到成员，刷新几次才有"）。三个管理页已全部移除；批量更新要用 `beginResetModel/endResetModel`，且 `QStandardItemModel::clear()` 会清表头需重设。
+- 列表空/加载/失败状态统一用 `Common/Widgets/ListStateOverlay`（parent = view，eventFilter 跟 resize），别各页自己造覆盖层。分页器 `PagingDevice` 有跳页框 + 每页条数（10/20/50），`pageSizeChanged` 需调用方重新分页；后台 job 里 pageSize 必须按值捕获。
+- 记住密码走 `PasswordObfuscation::encode/decode`（`enc:` 前缀 + XOR/Base64，兼容旧明文）；**这不是真加密**，别当安全存储用。
+- 操作列按钮委托 `ButtonDelegate`：一个单元格就是一个盒子，加 1/2/3…个按钮都行，列宽按按钮数均分（90px÷3=30px，`sizeHint = N × 30`），图标在格子里居中、四周留 2.5px（图标 25px），按钮文字只作 tooltip。图标必须传 `QIcon`（`QPixmap` 是固定尺寸位图，放大就糊）；按钮高度按单元格实际高度算，**不能用表头高度**（会让按钮挤在顶部、下半截点不中）；操作列用 `ResizeToContents`，且必须在 `header()->restoreState()` **之后**设置，否则旧列宽配置会把按钮裁掉。删除按钮走 `addDangerData`（悬停 `rgb(255,0,0)` + 淡红底），其它 `addDefaultData`（悬停深蓝 + 淡蓝底）。
 - `Coating::popup()` 弹窗 Hide 时摘 parent → 页面析构手动 `delete m_xxxDlg.data()`；不要 `WA_DeleteOnClose`。用 popup 的页面 `showEvent()` 必须 `setViewPort(this)`。复用 MsgBox 每次 popup 前 `disconnect(box, nullptr, this, nullptr)`。
+- **资源三方对齐**：`Resource.qrc` == 源码 `:/Resources/...` 引用 == `Resources/` 磁盘文件，三者一一对应；不留未打包孤儿图，也不留没人用的打包图。删资源先全仓查引用（`out/_rescheck/check_resources.py` 复查），新增资源必须进 qrc。默认头像走 `:/Resources/man.jpg`（旧的 `:/image/defaultAvatar.png` 是坏引用，已修）。
+- **管理页搜索按钮**：统一 `QPushButton` 纯文字，QSS 逐字一致（`rgb(85,170,255)` 底 / 白字 / `padding:5px 16px` / 悬停 `rgb(0,85,255)`），不带图标。别写 `border:none`——会抹掉默认内边距让文字贴边。`IconButton` 组件保留但已无页面使用。
 
 ## 构建（易踩坑）
 - 手工设 MSVC `INCLUDE`/`LIB`/`PATH` 后跑 Ninja：`D:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe -C D:\_Q2026\HdyStudentManager\out\build\debug HdyStudentManager`。SDK 在 `D:\Windows Kits\10`（不是 C 盘）。Qt 6.11.1 msvc2022_64，cmake `D:\CMake\bin`。
 - 中文 `cl.exe` `/showIncludes` 是 GBK → Ninja 漏采依赖 → 改 `.h` 不重编 → 两个 TU `sizeof` 不一致 → 堆越界。已用 `file(GLOB_RECURSE)` 收全部 `.h/.hpp`（排除 out/、.workbuddy/）+ `OBJECT_DEPENDS` 兜住。**新增 `.h` 后必须重新 configure**。
+- **改 `.ui` 同理会漏依赖**：uic 重新生成 `ui_*.h` 后 ninja 可能回 `no work to do`，obj 还是旧 QSS。判断方法：`ls -l --time-style=+%H:%M:%S HdyStudentManager_autogen/include/ui_XxxPage.h` 与对应 `*.obj` 时间对比，obj 更旧就是没重编。修法：删掉那几个 `CMakeFiles/HdyStudentManager.dir/.../*.obj` 再 build（`find -exec`/`xargs` 在 Git Bash 会报 "environment is too large"，要进目录逐个 `rm -f`）。
 - 日志过滤 `error|FAILED|\[\d+/\d+\]|ninja:`。cmd 脚本必须纯 ASCII（GBK 读）。别往窗口类 `.h` 加私有成员（改所有 TU 类布局）。
 
 ## 对象所有权
@@ -38,6 +44,9 @@
 - 删除 = 伪删除（`UPDATE ... SET user_state=0`，整行保留）：`UserDao::delete_user_by_id()`、`RoleDao::delete_role_by_id()`。
 - 注销 `UserDao::unsubscribe_user(id,password,con)` 参数化 UPDATE + `numRowsAffected()`；`UserService::unsubscribe_self()` 强制取 selfId。密码明文存库。
 - Dao 方法都接受显式 `const QSqlDatabase& con`；测 DAO 传 `QSQLITE :memory:` 不会连远程 MySQL。
+- **部门模块**：`Dept` 实体 + `DeptDao`/`DeptService` + `DeptMgrPage`/`DeptAddDlg`。三级 ID 固定 `1 / [2,50] / [51,max]`，四级不入库；`ancestors` 由 Service 维护，修改态锁死上级下拉避免级联重写。删除 = 伪删除，但**只允许叶子**：`deleteDept`/`deleteDepts` 先整批校验，有下级就整批拒绝（超管也不行），不再级联删子树。伪删除行仍占主键 → ID 不复用。Service 方法也收显式 `con`，内存库测试见 `out/_depttest`、`out/_treetest`。路由 `/system/management/dept`（菜单 58），`PostMgrPage` 仍占位。
+- **树形删除铁律**：菜单树 / 部门树的删除只允许叶子，超管也不例外。校验两层：页面用**未过滤的全量树**（`m_allMenus`/`m_allDepts`）先拦并给人话提示，Service 再查库兜底（`MenuDao::hasChildren()` / `DeptService` 的 flat 子节点计数）——页面节点是过滤后的浅拷贝，`children` 可能被裁空，只看内存会把父节点当叶子。
+- **树形批量删除**：`MenuMgrPage`/`DeptMgrPage` 与用户页同款「批量删除 → 确定/取消」，但勾选能力挂在**首列（树列）**的原生 `CheckStateRole` 上，走 `Common/Delegate/TreeCheckDelegate.h`（header-only，只把热区扩大到整格，且只对 `ItemIsUserCheckable` 响应）。别另开固定列居中画复选框——深度 ≥1 的行会和展开箭头叠在一起。只给叶子加可勾选标记；Service 侧 `MenuService::DeleteMenus(ids,&msg)` / `DeptService::deleteDepts(ids,&msg)` 做整批拒绝。
 - 跨表事务必须同一 con：`RoleMenuDao::insertRoleWithMenus/updateRoleWithMenus/deleteRoleWithMenus` 全在一条 QSqlDatabase 上开事务，任一步失败 rollback。内部 `replacePairsInTx()`/`deletePairsOfRole()` 无事务，避免嵌套。
 - **角色分配两张表**：`RoleUserDao::assignUsersToRole(roleId, checkedIds, roleRemark, con)` 同事务改 `role_user` + `user.remark`（写权限只认 remark，只改关联表无效）；勾选用户先删其所有旧绑定再插新 → **一个用户只能一个角色**；旧绑定但取消勾选的用户清 remark 回落普通用户。Service `RoleService::assignUsersToRole` 按 role_key 映射 remark，禁止超管取消自己的 admin。`role_user` 无 DDL，建议加 `UNIQUE(user_id)`。
 - `Domain/Entity/RoleMenu.hpp`（联合主键 role_id+menu_id）：`fromIds()` 去重过滤排序，`toMenuIds()` 反查。

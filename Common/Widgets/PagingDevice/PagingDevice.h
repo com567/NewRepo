@@ -6,6 +6,8 @@
 
 class QLabel;
 class QToolButton;
+class QSpinBox;
+class QComboBox;
 class QHBoxLayout;
 
 class PagingDevice : public QWidget
@@ -32,8 +34,14 @@ public:
 	qint64 totalCount() const { return m_total; }
 
 signals:
-	//用户点击页码/导航按钮导致页码变化；page 从 1 开始
+	//用户点击页码/导航按钮/跳页框导致页码变化；page 从 1 开始
 	void pageChanged(int page);
+	//用户在下拉框切换每页条数；调用方需重新分页
+	void pageSizeChanged(int size);
+
+private slots:
+	void onJumpFinished();
+	void onPageSizeChanged(int index);
 
 private:
 	//跳页并刷新按钮区；emitSignal = true 时发 pageChanged
@@ -47,6 +55,8 @@ private:
 	int m_page{ 1 };
 
 	QLabel* m_totalLabel{};
+	QSpinBox* m_jumpBox{};
+	QComboBox* m_pageSizeBox{};
 	QHBoxLayout* m_pagesLayout{};
 	QToolButton* m_homeBtn{};
 	QToolButton* m_prevBtn{};

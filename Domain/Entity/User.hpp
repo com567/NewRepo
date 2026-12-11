@@ -32,7 +32,7 @@ struct User{
             return pm;
         }
         pm.load(avatar.isEmpty()
-            ? QStringLiteral(":/image/defaultAvatar.png")
+            ? QStringLiteral(":/Resources/man.jpg")
             : Config::instance()->profilePath() + QLatin1Char('/') + avatar);
         if (!pm.isNull()) {
             QPixmapCache::insert(key, pm);

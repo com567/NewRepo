@@ -2,6 +2,7 @@
 
 #include "ui_UserMgrPage.h"
 #include "Common/Utils/AsyncDbTask.hpp"
+#include "Common/Widgets/ListStateOverlay/ListStateOverlay.h"
 
 #include <QStandardItemModel>
 #include <QWidget>
@@ -45,6 +46,7 @@ private:
     Ui::UserMgrPageClass* ui;
     QStandardItemModel* m_model{};
     PagingDevice* m_pager{};
+    ListStateOverlay* m_stateOverlay{};
     QPointer<MsgBox> m_msgBox{};
     QPointer<MsgBox> m_delMsgBox();
     QPointer<MsgBox> m_batchDeleteMsgBox{};

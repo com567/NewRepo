@@ -22,6 +22,11 @@ public:
 	bool insertMenu(const std::shared_ptr<Menu>& menu);
 	bool updateMenu(const std::shared_ptr<Menu>& menu);
 	bool DeleteMenu(const std::shared_ptr<Menu>& menu);
+	/*
+	 * 批量删除菜单：只允许叶子节点，任一选中项带子菜单就整批拒绝（超管也不例外）。
+	 * message 带回给用户看的结果文案，失败时说明是哪个菜单挡住了。
+	 */
+	bool DeleteMenus(const QList<quint32>& ids, QString* message = nullptr);
 
 	QList<std::shared_ptr<RouterVo>> GetRouters();
 	//按指定用户（数字 id 或账号）生成可访问的路由；未登录时用 GetRouters()

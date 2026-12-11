@@ -3,6 +3,9 @@
 #include "ContextHolder.h"
 #include "Module/Home/HomePage.h"
 
+#include <QCloseEvent>
+#include <QSettings>
+
 MainWindow::MainWindow(QWidget *parent)
 	: QWidget(parent)
 	, ui(new Ui::MainWindowClass())
@@ -16,6 +19,19 @@ MainWindow::MainWindow(QWidget *parent)
 	// ContextHolder 已经是本次登录的用户，导航路由会按他的权限生成。
 	connect(ui->Loginpage, &LoginPage::sig_login_finished, this,
 		[this] { enterHomePage(); });
+
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("MainWindow"));
+	const QByteArray geometry = settings.value(QStringLiteral("geometry")).toByteArray();
+	if (!geometry.isEmpty()) {
+		restoreGeometry(geometry);
+	}
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("MainWindow"));
+	settings.setValue(QStringLiteral("geometry"), saveGeometry());
+	QWidget::closeEvent(event);
 }
 
 MainWindow::~MainWindow()

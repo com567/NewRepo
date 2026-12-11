@@ -64,6 +64,27 @@ namespace orm {
 				return menu;
 			}
 		}
+		namespace dept {
+			std::shared_ptr<Dept>from(const QSqlQuery& query) {
+				auto dept = std::make_shared<Dept>();
+				dept->dept_id = query.value("dept_id").toUInt();
+				dept->dept_name = query.value("dept_name").toString();
+				dept->order_num = static_cast<quint16>(query.value("order_num").toInt());
+				dept->parent_id = query.value("parent_id").toUInt();
+				dept->ancestors = query.value("ancestors").toString();
+				dept->leader = query.value("leader").toString();
+				dept->phone = query.value("phone").toString();
+				dept->email = query.value("email").toString();
+				dept->is_deleted = static_cast<quint8>(query.value("is_deleted").toInt());
+				dept->is_active = static_cast<quint8>(query.value("is_active").toInt());
+				dept->create_time = dateText(query.value("create_time"));
+				dept->create_by = query.value("create_by").toString();
+				dept->update_time = dateText(query.value("update_time"));
+				dept->update_by = query.value("update_by").toString();
+				dept->remark = query.value("remark").toString();
+				return dept;
+			}
+		}
 		namespace role {
 			std::shared_ptr<Role>from(const QSqlQuery& query) {
 				auto r = std::make_shared<Role>();

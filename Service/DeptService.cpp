@@ -1,0 +1,222 @@
+#include "DeptService.h"
+#include "ContextHolder.h"
+#include "Domain/Entity/User.hpp"
+#include <QHash>
+#include <limits>
+
+namespace {
+
+	QString currentUserName()
+	{
+		const auto self = ContextHolder::instance()->getSelf();
+		if (self && !self->nickName.isEmpty()) {
+			return self->nickName;
+		}
+		if (self && !self->userName.isEmpty()) {
+			return self->userName;
+		}
+		return QStringLiteral("system");
+	}
+
+}   // namespace
+
+bool DeptService::idSegmentForParent(quint32 parentId, quint32& lo, quint32& hi)
+{
+	if (parentId == 0) {          // 新建总公司（仅当表里还没有根节点时允许）
+		lo = 1;
+		hi = 1;
+		return true;
+	}
+	if (parentId == 1) {          // 总公司的子节点 = 分公司
+		lo = 2;
+		hi = 50;
+		return true;
+	}
+	if (parentId <= 50) {         // 分公司的子节点 = 大型部门
+		lo = 51;
+		hi = std::numeric_limits<quint32>::max();
+		return true;
+	}
+	return false;                 // 三级以下由分公司自行管理，不入库
+}
+
+int DeptService::levelOf(quint32 deptId)
+{
+	if (deptId == 1) {
+		return 1;
+	}
+	if (deptId >= 2 && deptId <= 50) {
+		return 2;
+	}
+	return 3;
+}
+
+QString DeptService::levelName(quint32 deptId)
+{
+	switch (levelOf(deptId)) {
+	case 1: return QStringLiteral("总公司");
+	case 2: return QStringLiteral("分公司");
+	default: return QStringLiteral("部门");
+	}
+}
+
+QList<std::shared_ptr<Dept>> DeptService::GetAllDepts(const QSqlDatabase& con)
+{
+	return DeptDao::instance()->GetAllDepts(con);
+}
+
+QList<std::shared_ptr<Dept>> DeptService::GetDeptTree(const QSqlDatabase& con)
+{
+	const auto flat = GetAllDepts(con);
+	QHash<quint32, std::shared_ptr<Dept>> index;
+	for (const auto& dept : flat) {
+		if (dept) {
+			index.insert(dept->dept_id, dept);
+		}
+	}
+
+	QList<std::shared_ptr<Dept>> roots;
+	for (const auto& dept : flat) {
+		if (!dept) {
+			continue;
+		}
+		const auto parentIt = index.constFind(dept->parent_id);
+		if (dept->parent_id == 0 || parentIt == index.constEnd()) {
+			roots.append(dept);
+		}
+		else {
+			parentIt.value()->children.append(dept);
+		}
+	}
+	return roots;
+}
+
+std::shared_ptr<Dept> DeptService::GetDeptById(quint32 id, const QSqlDatabase& con)
+{
+	return DeptDao::instance()->GetDeptById(id, con);
+}
+
+std::shared_ptr<Dept> DeptService::NameSearch(const QString& name, const QSqlDatabase& con)
+{
+	return DeptDao::instance()->NameSearch(name, con);
+}
+
+bool DeptService::insertDept(const std::shared_ptr<Dept>& dept, const QSqlDatabase& con)
+{
+	if (!dept || dept->dept_name.trimmed().isEmpty()) {
+		return false;
+	}
+
+	auto* dao = DeptDao::instance();
+	quint32 lo = 0;
+	quint32 hi = 0;
+	if (!idSegmentForParent(dept->parent_id, lo, hi)) {
+		return false;
+	}
+	if (dept->parent_id != 0) {
+		const auto parent = dao->GetDeptById(dept->parent_id, con);
+		if (!parent) {
+			return false;
+		}
+		dept->ancestors = parent->ancestors.isEmpty()
+			? QString::number(parent->dept_id)
+			: parent->ancestors + QStringLiteral(",") + QString::number(parent->dept_id);
+	}
+	else {
+		// 总公司只能有一个：ID 1 已存在就不再新建根
+		if (dao->GetDeptById(1, con)) {
+			return false;
+		}
+		dept->ancestors.clear();
+	}
+
+	dept->create_by = currentUserName();
+	dept->dept_name = dept->dept_name.trimmed();
+
+	if (dept->parent_id == 0) {
+		dept->dept_id = 1;
+		return dao->insertDept(dept, con);
+	}
+	return dao->insertDeptWithId(dept, lo, hi, con);
+}
+
+bool DeptService::updateDept(const std::shared_ptr<Dept>& dept, const QSqlDatabase& con)
+{
+	if (!dept || dept->dept_name.trimmed().isEmpty()) {
+		return false;
+	}
+	auto* dao = DeptDao::instance();
+	const auto origin = dao->GetDeptById(dept->dept_id, con);
+	if (!origin) {
+		return false;
+	}
+	// 上级不允许在修改态变更：子树 ancestors 需要级联重写，当前 UI 也锁住了下拉
+	if (origin->parent_id != dept->parent_id) {
+		return false;
+	}
+	dept->ancestors = origin->ancestors;
+	dept->dept_name = dept->dept_name.trimmed();
+	dept->update_by = currentUserName();
+	return dao->updateDept(dept, con);
+}
+
+bool DeptService::deleteDept(const std::shared_ptr<Dept>& dept, const QSqlDatabase& con)
+{
+	if (!dept) {
+		return false;
+	}
+	return deleteDepts({ dept->dept_id }, nullptr, con);
+}
+
+bool DeptService::deleteDepts(const QList<quint32>& ids, QString* message, const QSqlDatabase& con)
+{
+	auto setMessage = [message](const QString& text) {
+		if (message) {
+			*message = text;
+		}
+	};
+	if (ids.isEmpty()) {
+		setMessage(QStringLiteral("请先勾选要删除的部门"));
+		return false;
+	}
+
+	// 从内存全量平铺表建索引，一次查询判完整批，不再逐个递归查库
+	const auto flat = GetAllDepts(con);
+	QHash<quint32, QString> names;
+	QHash<quint32, int> childCount;
+	for (const auto& item : flat) {
+		if (!item) {
+			continue;
+		}
+		names.insert(item->dept_id, item->dept_name);
+		if (item->parent_id != 0) {
+			childCount[item->parent_id] += 1;
+		}
+	}
+
+	// 严格限制：只允许删叶子节点，有下级就整批拒绝（超管也不例外）。
+	// 级联删整棵子树会让「删除」变成一个不可撤销的大动作，这里宁可不删。
+	for (const quint32 id : ids) {
+		if (id == 1) {
+			setMessage(QStringLiteral("总公司不允许删除，否则整棵树会失去根节点"));
+			return false;
+		}
+		const int kids = childCount.value(id);
+		if (kids > 0) {
+			setMessage(QStringLiteral("「%1」下还有 %2 个下级部门，请先删除下级部门")
+				.arg(names.value(id, QString::number(id))).arg(kids));
+			return false;
+		}
+	}
+
+	const bool ok = DeptDao::instance()->softDeleteDepts(ids, currentUserName(), con);
+	if (ok) {
+		setMessage(ids.size() == 1
+			? QStringLiteral("删除成功")
+			: QStringLiteral("成功删除 %1 个部门").arg(ids.size()));
+	}
+	else {
+		setMessage(QStringLiteral("删除失败"));
+	}
+	return ok;
+}

@@ -3,6 +3,7 @@
 #include "Module/FunctionMenu/Replenishing/Replenishing.h"
 #include "Module/FunctionMenu/Manage/MenuMgrPage/MenuMgrPage.h"
 #include "Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.h"
+#include "Module/FunctionMenu/Manage/DeptMgrPage/DeptMgrPage.h"
 #include "Common/Widgets/NavigationMenu/Navigation.h"
 #include "Common/Widgets/Breadcrumb/BreadcrumbBar.h"
 #include "Module/Home/HelpCenter/HelpCenter.h"
@@ -186,6 +187,8 @@ QWidget* HomePage::pageForRoute(const QString& path,const QString& title)
 			return addPage<MenuMgrPage>(key);
 		case Utils::OptionHash("/system/management/role"):
 			return addPage<RoleMgrPage>(key);
+		case Utils::OptionHash("/system/management/dept"):
+			return addPage<DeptMgrPage>(key);
 		case Utils::OptionHash("/system/role"):
 		case Utils::OptionHash("/system/management/roles"):
 			return addPage<RoleMgrPage>(key);
@@ -195,6 +198,9 @@ QWidget* HomePage::pageForRoute(const QString& path,const QString& title)
 			// 确认库里 Function_menu 的实际 path 后，建议把它补成一条精确 case。
 			if (key.contains(QLatin1String("role"), Qt::CaseInsensitive)) {
 				return addPage<RoleMgrPage>(key);
+			}
+			if (key.contains(QLatin1String("dept"), Qt::CaseInsensitive)) {
+				return addPage<DeptMgrPage>(key);
 			}
 			// 没注册过页面的路由：给个占位页，别让内容区变空白
 			return addPlaceholderPage(key, title);

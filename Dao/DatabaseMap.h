@@ -2,6 +2,7 @@
 #include"Domain/Entity/User.hpp"
 #include"Domain/Entity/Menu.hpp"
 #include"Domain/Entity/Role.hpp"
+#include"Domain/Entity/Dept.hpp"
 #include<QSqlQuery>
 #include<iostream>
 #include<memory>
@@ -18,7 +19,11 @@ namespace orm {
 			namespace role {
 				std::shared_ptr<Role>from(const QSqlQuery& query);
 			}
+			namespace dept {
+				std::shared_ptr<Dept>from(const QSqlQuery& query);
+			}
 		}
+
 	}
 
 
