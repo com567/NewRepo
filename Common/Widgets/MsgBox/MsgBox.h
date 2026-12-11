@@ -3,6 +3,7 @@
 #include <QDialogButtonBox>
 #include <QCloseEvent>
 #include <QWidget>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MsgBoxClass; };
@@ -35,7 +36,7 @@ signals:
 
 
 private:
-	Ui::MsgBoxClass *ui;
+	std::unique_ptr<Ui::MsgBoxClass> ui;
 	IconType m_IconType;
 };
 

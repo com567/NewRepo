@@ -39,7 +39,7 @@ void collectCheckedIds(const QStandardItem* item, QSet<quint32>& ids)
 
 RoleAddDlg::RoleAddDlg(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::RoleAddDlgClass())
+	, ui(std::make_unique<Ui::RoleAddDlgClass>())
 {
 	ui->setupUi(this);
 
@@ -64,7 +64,6 @@ RoleAddDlg::RoleAddDlg(QWidget* parent)
 
 RoleAddDlg::~RoleAddDlg()
 {
-	delete ui;
 }
 
 QString RoleAddDlg::titleHtml(const QString& text)

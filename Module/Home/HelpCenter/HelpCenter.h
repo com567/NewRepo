@@ -2,6 +2,7 @@
 
 #include <QWidget>
 #include "ui_HelpCenter.h"
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class HelpCenterClass; };
@@ -16,6 +17,6 @@ public:
 	~HelpCenter();
 
 private:
-	Ui::HelpCenterClass *ui;
+	std::unique_ptr<Ui::HelpCenterClass> ui;
 };
 

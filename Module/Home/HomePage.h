@@ -43,7 +43,7 @@ public slots:
 	void slot_route_changed(const QList<std::shared_ptr<RouterVo>>& chain);
 
 private:
-	Ui::HomePageClass *ui;
+	std::unique_ptr<Ui::HomePageClass> ui;
 	//储存所有页面实例：key = 路由路径
 	//注意：这些页面被 addWidget 挂进 QStackedWidget 的 Qt 对象树，由父对象负责销毁，
 	//所以这里只能用 QPointer 做「弱引用观察」，不能用 unique_ptr 抢所有权。
@@ -86,9 +86,12 @@ template<typename T>
 	inline QWidget* HomePage::addPage(const QString& key) {
 		auto it=m_pages.find(key);
 		if (it != m_pages.end() && *it)return *it;
-		auto page = new T;
-		m_pages.insert(key, page);
-		ui->Content->addWidget(page);
+		// 先由 unique_ptr 独占，交给 addWidget 时才释放：
+		// addWidget 内部 setParent，所有权转到 Qt 对象树；中间若出异常也不会漏。
+		auto owned = std::make_unique<T>();
+		T* page = owned.get();
+		m_pages.insert(key, QPointer<QWidget>(page));
+		ui->Content->addWidget(owned.release());
 		return page;
 	}
 

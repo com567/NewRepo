@@ -2,13 +2,12 @@
 
 HelpCenter::HelpCenter(QWidget *parent)
 	: QWidget(parent)
-	, ui(new Ui::HelpCenterClass())
+	, ui(std::make_unique<Ui::HelpCenterClass>())
 {
 	ui->setupUi(this);
 }
 
 HelpCenter::~HelpCenter()
 {
-	delete ui;
 }
 

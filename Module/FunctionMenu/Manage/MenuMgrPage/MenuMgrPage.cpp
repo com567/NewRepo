@@ -93,7 +93,7 @@ namespace {
 
 MenuMgrPage::MenuMgrPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::MenuMgrPageClass())
+	, ui(std::make_unique<Ui::MenuMgrPageClass>())
 	,m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
@@ -266,11 +266,20 @@ MenuMgrPage::~MenuMgrPage()
 	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("MenuMgrPage"));
 	settings.setValue(QStringLiteral("MenuViewHeader"), ui->MenuView->header()->saveState());
 
-	// 弹窗 Hide 时被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
+	// 弹窗 Hide 时被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放。
+	// 弹窗还开着就销毁页面时，先让 Coating 松开 m_popWidget 再删。
 	if (m_addDlg) {
+		Coating::instance()->dismiss(m_addDlg);
 		delete m_addDlg.data();
 	}
-	delete ui;
+	if (m_msgBox) {
+		Coating::instance()->dismiss(m_msgBox);
+		delete m_msgBox.data();
+	}
+	if (m_batchDeleteBox) {
+		Coating::instance()->dismiss(m_batchDeleteBox);
+		delete m_batchDeleteBox.data();
+	}
 }
 
 

@@ -5,6 +5,7 @@
 #include "ui_LoginPage.h"
 #include <QPushButton>
 #include <QHash>
+#include <memory>
 
 
 
@@ -38,7 +39,7 @@ protected:
     void resizeEvent(QResizeEvent* event)override;
 
 private:
-    Ui::LoginPageClass *ui;
+    std::unique_ptr<Ui::LoginPageClass> ui;
     CaptchaMaker m_Maker;
     Config* config{ Config::instance() };
     QHash<ClickLabel*, QPair<QString, QString>>m_codes;

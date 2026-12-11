@@ -27,7 +27,7 @@ private:
 	void enterHomePage();
 
 private:
-	Ui::MainWindowClass *ui;
+	std::unique_ptr<Ui::MainWindowClass> ui;
 	/* 无 parent 的顶层控件由 unique_ptr 独占；它会被 addWidget 进 ui 的容器布局。
 	 * 每次登录都重建，避免退出后换账号仍显示上一个账号的菜单。 */
 	std::unique_ptr<HomePage> m_homePage;

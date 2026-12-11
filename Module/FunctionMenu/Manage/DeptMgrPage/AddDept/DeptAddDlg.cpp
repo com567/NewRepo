@@ -8,7 +8,7 @@
 
 DeptAddDlg::DeptAddDlg(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::DeptAddDlgClass())
+	, ui(std::make_unique<Ui::DeptAddDlgClass>())
 {
 	ui->setupUi(this);
 	setAttribute(Qt::WA_StyledBackground);
@@ -20,7 +20,6 @@ DeptAddDlg::DeptAddDlg(QWidget* parent)
 
 DeptAddDlg::~DeptAddDlg()
 {
-	delete ui;
 }
 
 QString DeptAddDlg::titleHtml(const QString& text)

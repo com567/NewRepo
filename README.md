@@ -622,8 +622,10 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 | `HomePage`（登录后才有） | `std::unique_ptr` 独占，同时 `addWidget` 进 `ui->HomePageContainer` 布局由 Qt 托管显示 | `MainWindow::m_homePage` | 每次登录 `reset()` 再 `make_unique`，保证路由按新账号加载；`MainWindow` 析构时先 `reset()` 再 `delete ui`；销毁后把 `NotifyTipManager` 视口重设回 `MainWindow`，避免悬空裸指针 |
 | `QStackedWidget` 里的路由页（`Replenishing` / `UserMgrPage` / `MenuMgrPage` / `RoleMgrPage` / `DeptMgrPage` / 占位页） | Qt 父对象树（`addWidget` 接管） | `QMap<QString, QPointer<QWidget>> m_pages` | `QPointer` 只是**弱引用观察**，绝不能用 `unique_ptr`/`shared_ptr`，否则双重释放 |
 | 头像菜单弹出的独立窗口（`PersonallnfoPage` / `HelpCenter`） | 标准 C++ 智能指针 | `std::unique_ptr<QWidget> m_personalPage` | 单槽位模板 `showPersonalPage<T>()`：同类复用、异类 `reset()` 销毁旧窗口；**不能设 `WA_DeleteOnClose`**（Qt delete 与 `unique_ptr` 各删一次 → 堆破坏），`close()` 只隐藏 |
-| 复用弹窗（`MsgBox`、`UserAddDlg`、`MenuAddDlg`、`RoleAddDlg`、`DeptAddDlg`、`PayDlg`、`AvatarChoose`） | `Coating::popup()` 挂成 Coating 子对象 | `QPointer` 观察 | Hide 时被摘 parent，所属页面析构里手动 `delete m_xxxDlg.data()`；复用 `MsgBox` 时每次 `popup` 前先 `disconnect(box, nullptr, this, nullptr)` |
-| `Coating` / `NotifyTipManager` / 各 Service / Dao / `ContextHolder` | `Singleton<T>` 静态裸指针，进程退出才回收 | — | `Coating::setViewPort()` 用 `QObject::destroyed` 信号在父对象删 children **之前** `setParent(nullptr)` 摘钩，避免单例变野指针；`QEvent::Destroy` 不经过 `eventFilter`，不能用它 |
+| 复用弹窗（`MsgBox`、`UserAddDlg`、`MenuAddDlg`、`RoleAddDlg`、`DeptAddDlg`、`PayDlg`、`AvatarChoose`） | `Coating::popup()` 挂成 Coating 子对象 | `QPointer` 观察 | Hide 时被摘 parent，所属页面析构里手动 `delete m_xxxDlg.data()`，**删之前必须先 `Coating::instance()->dismiss(x)`**（见下条）；复用 `MsgBox` 时每次 `popup` 前先 `disconnect(box, nullptr, this, nullptr)` |
+| 页内临时浮层（生日日历、手机号面板、头像选择框） | 无 parent（`Qt::Popup` 必须独立成窗），自己管 | `QPointer<QCalendarWidget>` / `QPointer<QWidget>` / `QPointer<AvatarChoose>` | `Qt::Popup` 点外面只是 hide、不 close，**不是"点了外面就自动释放"**：统一在"下次创建前"和"页面析构时"显式 `deleteLater`，否则每点一次漏一个顶层窗口 |
+| `Ui::XxxClass* ui`（19 个界面类） | 标准 C++ 智能指针 | `std::unique_ptr<Ui::XxxClass>` | 用 `std::make_unique` 初始化，**不再有 `delete ui`**；uic 只生成纯数据类，没有 QObject 父，交给 `unique_ptr` 是唯一正确答案 |
+| `Coating` / `NotifyTipManager` / 各 Service / Dao / `ContextHolder` | `Singleton<T>` 静态裸指针，进程退出才回收 | — | `Coating::setViewPort()` 用 `QObject::destroyed` 信号在父对象删 children **之前** `setParent(nullptr)` 摘钩，避免单例变野指针；`QEvent::Destroy` 不经过 `eventFilter`，不能用它。`instance()` 靠 C++11 函数内静态变量保证线程安全，**不要再套 `std::once_flag`**；故意不释放（Qt 静态析构顺序不可靠，交给 OS 回收） |
 | `QMenu* m_personalMenu`、`m_model(this)`、`m_pager(ui->pager)` | Qt 父子对象树 | 裸指针（非拥有） | 有 parent 就不上智能指针 |
 
 **使用 `Coating::popup()` 的页面**都要在 `showEvent()` 里 `Coating::instance()->setViewPort(this)`：Coating 是全局单例，被别的页面挂走后切回来，弹窗会跑到别的页面上。`UserMgrPage`、`MenuMgrPage`、`RoleMgrPage`、`DeptMgrPage`、`Replenishing`、`PersonallnfoPage` 均已补。
@@ -653,6 +655,12 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 - **部门三级 ID 规则**：`dept` 表一级固定 ID `1`（总公司）、二级 `[2,50]`（分公司）、三级 `[51, UINT32_MAX]`（大型部门）；三级以下由分公司自行管理，不入库。`DeptService::idSegmentForParent()` 收口段位，`DeptDao::insertDeptWithId()` 在同一事务里找空洞并插入。删除是伪删除，但**只允许删叶子节点**：`deleteDept` / `deleteDepts` 先整批校验，任一所选节点还有下级就整批拒绝（超管也不例外），不做级联删子树——级联是个不可撤销的大动作，一旦点错整棵树就没了。伪删除行仍占主键，ID **不复用**。修改态锁住上级下拉，避免级联重写 `ancestors`。
 - **测试 DAO**：显式传 `QSQLITE :memory:` 连接，默认实参 `getConnection()` 不会被求值，不会连远程 MySQL。`DeptService` 的所有方法同样接受显式 `con`。SQLite 也认反引号，角色 DAO 的 SQL 可以直接在内存库里跑通。
 - **改 `.h` 会触发全量重编**（`OBJECT_DEPENDS`），尽量别往窗口类头文件里加私有成员；能从 `ui` 取的指针就别存成员。
+- **内存所有权三条硬边界**（改代码前先对号入座）：
+  1. **有 Qt parent 的，一律裸指针**。`new QLabel(this)`、`new QStandardItemModel(this)`、`setItemDelegate(new XxxDelegate(view))`、`layout->addWidget(new QWidget)`、`setView(new QTreeView)` 都是父对象接管，改成 `unique_ptr` 就是双重释放。
+  2. **没有 parent 又需要跨函数存活的，用 `QPointer` 观察 + 显式释放**。观察指针（视口、当前弹窗、跨页面缓存）必须是 `QPointer`，因为对方随时可能先死；拥有关系由"创建它的那段代码"在析构时负责。
+  3. **纯 C++ 对象与 `Ui::XxxClass`，一律 `make_unique` / `make_shared`**，不留裸 `new`/`delete`。
+  - 例外只有两处，且都在注释里写明了原因：`QThreadPool::start(new DbXxxTask(...))`（线程池 `setAutoDelete(true)` 接管，`unique_ptr` 会在 `start()` 返回时立刻析构 → UAF）、`Singleton<T>::instance()`（静态析构顺序不可靠，交给 OS）。
+- **`Coating::popup()` 的弹窗不能直接 `delete`**：`popup()` 会把弹窗 `setParent(this)` 并记进 `m_popWidget`，直接删会让遮罩在视口 resize 时解引用野指针。释放前先 `Coating::instance()->dismiss(x)`，它一次性断开事件过滤器、parent、`m_popWidget` 三条线索。
 
 ---
 

@@ -3,6 +3,7 @@
 #include <QMouseEvent>
 #include <QStyledItemDelegate>
 #include <QTreeView>
+#include <memory>
 
 namespace {
 	// 下拉项高度固定 35px。仅在 showPopup 里累加总高不会改变每行实际高度，
@@ -27,14 +28,17 @@ ComboBox::ComboBox(QWidget *parent)
 	: QComboBox(parent)
 	,m_isAllowedToHidePopup(true)
 {
-	auto view=new QTreeView;
+	// QComboBox::setView 会接管 view 的所有权，所以这里最后 release 交给 Qt；
+	// 中途任何一步失败 unique_ptr 仍能把 view 收走，不会漏。
+	auto view = std::make_unique<QTreeView>();
+	QTreeView* viewPtr = view.get();
 	view->header()->hide();
 	view->setUniformRowHeights(true);
 	// 固定每个下拉项高度 35px（含多选筛选框的勾选行）
-	view->setItemDelegate(new FixedHeightItemDelegate(view));
-	QComboBox::setView(view);
-	if(view)
-		view->viewport()->installEventFilter(this);
+	view->setItemDelegate(new FixedHeightItemDelegate(viewPtr));
+	QComboBox::setView(view.release());
+	if (viewPtr)
+		viewPtr->viewport()->installEventFilter(this);
 	auto frame=findChild<QFrame*>();
 	if (frame) {
 		frame->installEventFilter(this);

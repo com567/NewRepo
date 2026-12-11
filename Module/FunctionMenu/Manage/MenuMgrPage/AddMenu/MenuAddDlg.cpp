@@ -13,7 +13,7 @@
 
 MenuAddDlg::MenuAddDlg(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::MenuAddDlgClass())
+	, ui(std::make_unique<Ui::MenuAddDlgClass>())
 {
 	ui->setupUi(this);
 
@@ -33,7 +33,6 @@ MenuAddDlg::MenuAddDlg(QWidget* parent)
 
 MenuAddDlg::~MenuAddDlg()
 {
-	delete ui;
 }
 
 QString MenuAddDlg::titleHtml(const QString& text)

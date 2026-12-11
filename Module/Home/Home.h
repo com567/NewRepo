@@ -2,6 +2,7 @@
 
 #include "ui_Home.h"
 #include <QWidget>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class HomeClass; };
@@ -16,6 +17,6 @@ public:
 	~Home();
 
 private:
-	Ui::HomeClass *ui;
+	std::unique_ptr<Ui::HomeClass> ui;
 };
 

@@ -42,6 +42,6 @@ public slots:
 private:
 	static QString titleHtml(const QString& text);
 
-	Ui::UserAddDlgClass* ui;
+	std::unique_ptr<Ui::UserAddDlgClass> ui;
 	std::shared_ptr<User> m_user{};
 };

@@ -115,7 +115,7 @@ namespace {
 
 RoleMgrPage::RoleMgrPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::RoleMgrPageClass())
+	, ui(std::make_unique<Ui::RoleMgrPageClass>())
 	, m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
@@ -275,12 +275,13 @@ RoleMgrPage::~RoleMgrPage()
 	// 这些弹窗 Hide 时会被 Coating 摘掉 parent，Qt 对象树不再管它们；
 	// 用 QPointer 只是观察，析构时手动释放，避免每次弹窗都泄漏一个对象
 	if (m_addDlg) {
+		Coating::instance()->dismiss(m_addDlg);
 		delete m_addDlg.data();
 	}
 	if (m_assignDlg) {
+		Coating::instance()->dismiss(m_assignDlg);
 		delete m_assignDlg.data();
 	}
-	delete ui;
 }
 
 static QList<QStandardItem*> GetRoleItem(const std::shared_ptr<Role>& role)

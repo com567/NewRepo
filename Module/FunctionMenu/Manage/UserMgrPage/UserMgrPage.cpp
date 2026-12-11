@@ -116,7 +116,7 @@ namespace {
 
 UserMgrPage::UserMgrPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::UserMgrPageClass())
+	, ui(std::make_unique<Ui::UserMgrPageClass>())
 	, m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
@@ -314,11 +314,21 @@ UserMgrPage::~UserMgrPage()
 	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("UserMgrPage"));
 	settings.setValue(QStringLiteral("UserViewHeader"), ui->UserView->header()->saveState());
 
-	// 弹窗 Hide 时会被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放
+	// 弹窗 Hide 时会被 Coating 摘掉 parent，QPointer 只是观察，析构时手动释放。
+	// 若页面先于弹窗销毁（弹窗还开着），必须先让 Coating 断开 m_popWidget，
+	// 否则遮罩下一次 resize 就会拿到已释放指针。
 	if (m_addDlg) {
+		Coating::instance()->dismiss(m_addDlg);
 		delete m_addDlg.data();
 	}
-	delete ui;
+	if (m_msgBox) {
+		Coating::instance()->dismiss(m_msgBox);
+		delete m_msgBox.data();
+	}
+	if (m_batchDeleteMsgBox) {
+		Coating::instance()->dismiss(m_batchDeleteMsgBox);
+		delete m_batchDeleteMsgBox.data();
+	}
 }
 
 

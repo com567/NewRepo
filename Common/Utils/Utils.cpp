@@ -3,16 +3,19 @@
 #include <QPainterPath>
 #include <QModelIndex>
 #include <QPainter>
+#include <memory>
 
 void Utils::setDropShadow(QWidget* widget)
 {
 	if (!widget)return;
 	widget->setAttribute(Qt::WA_TranslucentBackground);
-	auto shadow = new QGraphicsDropShadowEffect;
+	// 先用 unique_ptr 兜住：万一中途抛异常也不会漏掉这个 effect；
+	// setGraphicsEffect 会接管所有权，所以最后 release 交给 Qt。
+	auto shadow = std::make_unique<QGraphicsDropShadowEffect>();
 	shadow->setColor(Qt::black);
 	shadow->setBlurRadius(5);
     shadow->setOffset(0, 0);
-    widget->setGraphicsEffect(shadow);
+    widget->setGraphicsEffect(shadow.release());
 }
 
 bool Utils::isParent(const QModelIndex& child, const QModelIndex& parent)

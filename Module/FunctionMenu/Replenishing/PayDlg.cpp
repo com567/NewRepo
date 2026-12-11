@@ -10,7 +10,7 @@
 
 PayDlg::PayDlg(quint32 amount, QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::PayDlgClass())
+	, ui(std::make_unique<Ui::PayDlgClass>())
 	, m_amount(amount)
 {
 	ui->setupUi(this);
@@ -51,7 +51,6 @@ PayDlg::PayDlg(quint32 amount, QWidget* parent)
 
 PayDlg::~PayDlg()
 {
-	delete ui;
 }
 
 QString PayDlg::orderNo() const

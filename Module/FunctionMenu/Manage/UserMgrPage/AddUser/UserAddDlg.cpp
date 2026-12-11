@@ -10,7 +10,7 @@
 
 UserAddDlg::UserAddDlg(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::UserAddDlgClass())
+	, ui(std::make_unique<Ui::UserAddDlgClass>())
 {
 	ui->setupUi(this);
 
@@ -29,7 +29,6 @@ UserAddDlg::UserAddDlg(QWidget* parent)
 
 UserAddDlg::~UserAddDlg()
 {
-	delete ui;
 }
 
 QString UserAddDlg::titleHtml(const QString& text)

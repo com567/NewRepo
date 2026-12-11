@@ -3,6 +3,7 @@
 #include "Common/Base/Singleton.hpp"
 #include <QResizeEvent>
 #include <QObject>
+#include <QPointer>
 
 //通知提示管理器
 class NotifyTipManager : public QObject,public Singleton<NotifyTipManager>
@@ -38,7 +39,10 @@ protected:
 private:
 	QList<NotifyTipBox*> m_notifyTips;
 	QSize m_notifyTipSize;
-	QWidget* m_viewPort{};
+	/* 视口是页面/窗口，随时可能先于本管理器析构（HomePage 每次登录都重建）。
+	 * 用 QPointer 而不是裸指针：页面没了就自动置空，eventFilter 里
+	 * m_viewPort->window() 不会摸到已释放内存。 */
+	QPointer<QWidget> m_viewPort;
 	QPoint m_notifyTipPos;
 	QPoint m_notifyPos() const;
 	qint32 m_holder;

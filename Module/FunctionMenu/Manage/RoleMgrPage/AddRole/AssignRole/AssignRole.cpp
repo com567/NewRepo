@@ -65,7 +65,7 @@ private:
 
 AssignRole::AssignRole(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::AssignRoleClass())
+	, ui(std::make_unique<Ui::AssignRoleClass>())
 {
 	ui->setupUi(this);
 
@@ -108,7 +108,6 @@ AssignRole::AssignRole(QWidget* parent)
 
 AssignRole::~AssignRole()
 {
-	delete ui;
 }
 
 void AssignRole::setRole(const std::shared_ptr<Role>& role)

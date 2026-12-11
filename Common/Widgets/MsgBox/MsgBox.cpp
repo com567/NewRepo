@@ -9,7 +9,7 @@ MsgBox::MsgBox(QWidget *parent)
 
 MsgBox::MsgBox(IconType Type, QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::MsgBoxClass())
+	, ui(std::make_unique<Ui::MsgBoxClass>())
     , m_IconType(Type)
 {
 	ui->setupUi(this);
@@ -24,7 +24,6 @@ MsgBox::MsgBox(IconType Type, QWidget* parent)
 
 MsgBox::~MsgBox()
 {
-	delete ui;
 }
 
 void MsgBox::setIconType(IconType Type)

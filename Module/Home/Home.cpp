@@ -2,13 +2,12 @@
 
 Home::Home(QWidget *parent)
 	: QWidget(parent)
-	, ui(new Ui::HomeClass())
+	, ui(std::make_unique<Ui::HomeClass>())
 {
 	ui->setupUi(this);
 }
 
 Home::~Home()
 {
-	delete ui;
 }
 

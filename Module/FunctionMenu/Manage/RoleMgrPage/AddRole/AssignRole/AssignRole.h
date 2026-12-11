@@ -38,7 +38,7 @@ public slots:
 	void on_searchBtn_clicked();
 
 private:
-	Ui::AssignRoleClass* ui;
+	std::unique_ptr<Ui::AssignRoleClass> ui;
 	QStandardItemModel* m_model{};
 	// 搜索代理：只影响视图显示，源 model 保持全量；保存时遍历源 model，隐藏行的勾选不丢
 	QSortFilterProxyModel* m_proxy{};

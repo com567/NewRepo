@@ -69,7 +69,7 @@ namespace {
 
 HomePage::HomePage(QWidget *parent)
 	: QWidget(parent)
-	, ui(new Ui::HomePageClass())
+	, ui(std::make_unique<Ui::HomePageClass>())
 {
 	ui->setupUi(this);
 	setAttribute(Qt::WA_StyledBackground);
@@ -93,7 +93,6 @@ HomePage::HomePage(QWidget *parent)
 
 HomePage::~HomePage()
 {
-	delete ui;
 }
 
 void HomePage::initBreadcrumb()

@@ -9,7 +9,7 @@
 
 Replenishing::Replenishing(QWidget *parent)
 	: QWidget(parent)
-	, ui(new Ui::ReplenishingClass())
+	, ui(std::make_unique<Ui::ReplenishingClass>())
 {
 	ui->setupUi(this);
 
@@ -39,8 +39,12 @@ Replenishing::Replenishing(QWidget *parent)
 
 Replenishing::~Replenishing()
 {
-	delete m_payDlg;
-	delete ui;
+	// 支付窗可能还挂在 Coating 上（用户在前台切页时不一定已经关掉），
+	// 先摘掉遮罩持有的指针再释放，避免 Coating 之后 onResize() 解引用野指针。
+	if (m_payDlg) {
+		Coating::instance()->dismiss(m_payDlg);
+		delete m_payDlg.data();
+	}
 }
 
 void Replenishing::clearSelection()
@@ -82,8 +86,12 @@ void Replenishing::onAmountClicked(QAbstractButton* button)
 	}
 
 	// 弹出支付弹窗（选择支付方式 -> 支付界面）
-	if (m_payDlg)
-		delete m_payDlg;
+	if (m_payDlg) {
+		// 上一单还没关就被点了新金额：直接 delete 会留下 Coating::m_popWidget 悬空，
+		// 遮罩随窗口 resize 时 onResize() 就会访问已释放内存。
+		Coating::instance()->dismiss(m_payDlg);
+		delete m_payDlg.data();
+	}
 	m_payDlg = new PayDlg(amount);
 	connect(m_payDlg, &PayDlg::finished, this, [this] {
 		// 弹窗关闭后清除金额高亮，避免一直保持选中态

@@ -2,6 +2,7 @@
 
 #include "ui_PayDlg.h"
 #include <QWidget>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class PayDlgClass; };
@@ -29,7 +30,7 @@ private:
 	static QPixmap makeFakeQr();
 	static QPixmap makeCheckIcon();
 
-	Ui::PayDlgClass *ui;
+	std::unique_ptr<Ui::PayDlgClass> ui;
 	quint32 m_amount{ 0 };
 	QString m_orderNo;
 	QString m_method;

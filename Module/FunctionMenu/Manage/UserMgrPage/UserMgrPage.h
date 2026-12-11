@@ -43,7 +43,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
-    Ui::UserMgrPageClass* ui;
+    std::unique_ptr<Ui::UserMgrPageClass> ui;
     QStandardItemModel* m_model{};
     PagingDevice* m_pager{};
     ListStateOverlay* m_stateOverlay{};

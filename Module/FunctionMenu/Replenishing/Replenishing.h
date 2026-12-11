@@ -3,6 +3,7 @@
 #include "ui_Replenishing.h"
 #include <QWidget>
 #include <QPointer>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class ReplenishingClass; };
@@ -28,7 +29,7 @@ protected:
 
 private:
 	void clearSelection();
-	Ui::ReplenishingClass *ui;
+	std::unique_ptr<Ui::ReplenishingClass> ui;
 	QButtonGroup* m_group{};
 	quint32 m_selectedAmount{ 0 };
 	QPointer<PayDlg> m_payDlg;

@@ -9,6 +9,7 @@
 #include <QStandardItemModel>
 #include <QTimer>
 #include <QWidget>
+#include <memory>
 
 struct Dept;
 class DeptAddDlg;
@@ -39,7 +40,7 @@ protected:
 	void showEvent(QShowEvent* event) override;
 
 private:
-	Ui::DeptMgrPageClass* ui;
+	std::unique_ptr<Ui::DeptMgrPageClass> ui;
 	QStandardItemModel* m_model{};
 	ListStateOverlay* m_stateOverlay{};
 	// 全量部门树常驻内存：搜索/筛选/查重/下拉都在这里做，只有进页面和增删改后才查库

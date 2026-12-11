@@ -4,7 +4,7 @@
 
 AvatarChoose::AvatarChoose(QWidget *parent)
 	: QWidget(parent)
-	, ui(new Ui::AvatarChooseClass())
+	, ui(std::make_unique<Ui::AvatarChooseClass>())
 	,m_ratio(0)
 {
 	ui->setupUi(this);
@@ -35,7 +35,6 @@ AvatarChoose::AvatarChoose(QWidget *parent)
 
 AvatarChoose::~AvatarChoose()
 {
-	delete ui;
 }
 
 

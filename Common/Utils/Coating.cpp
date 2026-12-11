@@ -66,6 +66,19 @@ void Coating::popup(QWidget* w)
 	w->show();
 }
 
+void Coating::dismiss(QWidget* w)
+{
+	if (!w) return;
+
+	// 只处理当前弹窗；不是它的话不动，避免误摘别的窗口的钩子
+	if (m_popWidget == w) {
+		m_popWidget->installEventFilter(nullptr);
+		m_popWidget->setParent(nullptr);
+		m_popWidget = nullptr;
+		this->hide();
+	}
+}
+
 bool Coating::eventFilter(QObject* watched, QEvent* event)
 {
 	if (watched == m_viewPort) {

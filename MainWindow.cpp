@@ -8,7 +8,7 @@
 
 MainWindow::MainWindow(QWidget *parent)
 	: QWidget(parent)
-	, ui(new Ui::MainWindowClass())
+	, ui(std::make_unique<Ui::MainWindowClass>())
 {
 	ui->setupUi(this);
 	setAttribute(Qt::WA_StyledBackground);
@@ -40,7 +40,6 @@ MainWindow::~MainWindow()
 	// unique_ptr 析构时会把它从布局/父控件中摘掉，不存在 double free。
 	m_homePage.reset();
 	NotifyTipManager::instance()->setViewPort(this);
-	delete ui;
 }
 
 void MainWindow::enterHomePage()

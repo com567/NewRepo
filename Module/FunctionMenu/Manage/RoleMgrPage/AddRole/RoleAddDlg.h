@@ -49,7 +49,7 @@ private:
 	QSet<quint32> checkedMenuIds() const;
 	void onKeyChanged(const QString& text);
 
-	Ui::RoleAddDlgClass* ui;
+	std::unique_ptr<Ui::RoleAddDlgClass> ui;
 	QStandardItemModel* m_menuModel{};
 	std::shared_ptr<Role> m_role{};
 	bool m_isCreate{ true };

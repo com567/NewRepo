@@ -175,7 +175,7 @@ namespace {
 
 DeptMgrPage::DeptMgrPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::DeptMgrPageClass())
+	, ui(std::make_unique<Ui::DeptMgrPageClass>())
 	, m_model(new QStandardItemModel(this))
 {
 	ui->setupUi(this);
@@ -361,11 +361,20 @@ DeptMgrPage::~DeptMgrPage()
 	QSettings settings(QStringLiteral("HdyStudentManager"), QStringLiteral("DeptMgrPage"));
 	settings.setValue(QStringLiteral("DeptViewHeader"), ui->DeptView->header()->saveState());
 
-	// Coating 弹窗 Hide 时会摘掉 parent，QPointer 只观察，这里手动释放
+	// Coating 弹窗 Hide 时会摘掉 parent，QPointer 只观察，这里手动释放。
+	// 弹窗未关就切页时同样要先 dismiss，避免 m_popWidget 悬空。
 	if (m_addDlg) {
+		Coating::instance()->dismiss(m_addDlg);
 		delete m_addDlg.data();
 	}
-	delete ui;
+	if (m_msgBox) {
+		Coating::instance()->dismiss(m_msgBox);
+		delete m_msgBox.data();
+	}
+	if (m_batchDeleteBox) {
+		Coating::instance()->dismiss(m_batchDeleteBox);
+		delete m_batchDeleteBox.data();
+	}
 }
 
 QSet<QString> DeptMgrPage::existingDeptNames() const

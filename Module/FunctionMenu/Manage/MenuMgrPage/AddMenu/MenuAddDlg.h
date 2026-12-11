@@ -46,7 +46,7 @@ public slots:
 	void on_Previous_clicked();
 
 private:
-	Ui::MenuAddDlgClass* ui;
+	std::unique_ptr<Ui::MenuAddDlgClass> ui;
 	std::shared_ptr<Menu> m_editMenu{};
 	QSet<QString> m_existingNames;
 

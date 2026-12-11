@@ -40,7 +40,7 @@ public slots:
 	void on_remove_clicked();
 
 private:
-	Ui::DeptAddDlgClass* ui;
+	std::unique_ptr<Ui::DeptAddDlgClass> ui;
 	std::shared_ptr<Dept> m_editDept{};
 	QSet<QString> m_existingNames;
 

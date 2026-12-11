@@ -22,7 +22,7 @@ namespace {
 
 LoginPage::LoginPage(QWidget *parent)
     : QWidget(parent)
-    , ui(new Ui::LoginPageClass()) 
+    , ui(std::make_unique<Ui::LoginPageClass>()) 
     , copy("版权归洛杉矶湖人队所有")
     , config(Config::instance())
     
@@ -67,7 +67,6 @@ LoginPage::LoginPage(QWidget *parent)
 
 LoginPage::~LoginPage()
 {
-    delete ui;
     //Coating::instance()->deleteLater();
 }
 

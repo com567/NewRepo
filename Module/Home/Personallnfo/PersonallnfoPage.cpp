@@ -14,7 +14,7 @@
 
 PersonallnfoPage::PersonallnfoPage(QWidget* parent)
 	: QWidget(parent)
-	, ui(new Ui::PersonallnfoPageClass())
+	, ui(std::make_unique<Ui::PersonallnfoPageClass>())
 {
 	ui->setupUi(this);
 	Utils::setDropShadow(this);
@@ -38,7 +38,18 @@ PersonallnfoPage::PersonallnfoPage(QWidget* parent)
 
 PersonallnfoPage::~PersonallnfoPage()
 {
-	delete ui;
+	// QPointer 不拥有对象：页面销毁时把还活着的浮层收掉。
+	// 头像选择框若还挂在 Coating 上，必须先 dismiss 再删，否则 m_popWidget 悬空。
+	if (m_avatarChoose) {
+		Coating::instance()->dismiss(m_avatarChoose);
+        m_avatarChoose->deleteLater();
+	}
+	if (m_calendar) {
+        m_calendar->deleteLater();
+	}
+	if (m_phonePanel) {
+        m_phonePanel->deleteLater();
+	}
 }
 
 void PersonallnfoPage::setUser(std::shared_ptr<User> user)
@@ -170,10 +181,13 @@ void PersonallnfoPage::resizeEvent(QResizeEvent* event)
 
 
 void PersonallnfoPage::on_avatar_clicked() {
+	// 上一轮的选择框可能只是 hide（Coating 的弹窗关掉时是摘 parent + hide），
+	// 不复用也不释放的话每点一次就漏一个顶层窗口。
 	if (m_avatarChoose) {
-        m_avatarChoose->hide();
+		Coating::instance()->dismiss(m_avatarChoose);
+		m_avatarChoose->deleteLater();
 	}
-	m_avatarChoose=new AvatarChoose;
+	m_avatarChoose = new AvatarChoose;
 	auto user = ContextHolder::instance()->getSelf();
 	if(!user||m_avatarChoose==nullptr)return;
 	connect(m_avatarChoose, &AvatarChoose::sig_avatar_affirm,this,
@@ -205,7 +219,13 @@ void PersonallnfoPage::on_avatar_clicked() {
 
 void PersonallnfoPage::birthWidget()
 {
+	// 只有点日期才 deleteLater；点面板外面关闭时 Qt 只 hide，旧日历会一直挂着。
+	// 所以每次新建前先收掉上一个，页面析构时再兜一次底。
+	if (m_calendar) {
+		m_calendar->deleteLater();
+	}
 	QCalendarWidget* cal = new QCalendarWidget(nullptr);
+	m_calendar = cal;
 	cal->setWindowFlags(Qt::Popup);
 	QPoint p = ui->birth->mapToGlobal(QPoint(0, ui->birth->height()));
 	cal->move(p);
@@ -219,8 +239,13 @@ void PersonallnfoPage::birthWidget()
 
 QWidget* PersonallnfoPage::phoneWidget()
 {
+	// 同上：点"确定"才 deleteLater，点外面关闭不触发，所以新建前先收旧的。
+	if (m_phonePanel) {
+		m_phonePanel->deleteLater();
+	}
 	//Qt::Popup：点面板外自动关闭，和生日日历的交互一致
 	auto panel = new QWidget(nullptr, Qt::Popup);
+	m_phonePanel = panel;
 	panel->setAttribute(Qt::WA_StyledBackground);
 	panel->setStyleSheet(QStringLiteral(
 		"background-color: white; border: 1px solid rgb(220,220,230); border-radius: 4px;"));

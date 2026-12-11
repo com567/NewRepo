@@ -4,6 +4,7 @@
 #include "Domain/Entity/User.hpp"
 #include "ui_AvatarChoose.h"
 #include <QWidget>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class AvatarChooseClass; };
@@ -28,7 +29,7 @@ protected:
 
 private:
 	
-	Ui::AvatarChooseClass *ui;
+	std::unique_ptr<Ui::AvatarChooseClass> ui;
 	//QString m_path{ContextHolder::instance()->getSelf()->avatar};
 	float m_ratio;
 };

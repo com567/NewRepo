@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QStandardItemModel>
 #include <QTimer>
+#include <memory>
 
 class MenuAddDlg;
 class MsgBox;
@@ -39,7 +40,7 @@ protected:
 	void showEvent(QShowEvent* event) override;
 
 private:
-	Ui::MenuMgrPageClass *ui;
+	std::unique_ptr<Ui::MenuMgrPageClass> ui;
 	QStandardItemModel* m_model{};
 	ListStateOverlay* m_stateOverlay{};
 	// 菜单是树形展示、没有分页器：全量菜单树常驻内存，搜索/下拉直接在这里过滤，

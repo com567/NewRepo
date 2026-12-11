@@ -116,8 +116,16 @@ QPoint NotifyTipManager::m_notifyPos() const
 
 
 void NotifyTipManager::slot_newNotifyTip(NotifyTipBox* tip, int index) {
+	if (!tip) {
+		return;
+	}
 	if (!ViewPort())
 	{
+		// 还没挂视口：这条提示永远不会显示。容器里是 new 出来的对象，
+		// 不收走就成了无 parent 的孤儿（QPointer 之外没人再持有它）。
+		// 注意只在此分支释放，且必须先从容器摘掉，避免之后按悬空指针遍历。
+		m_notifyTips.removeOne(tip);
+		tip->deleteLater();
 		return;
 	}
 		tip->setParent(m_viewPort);
