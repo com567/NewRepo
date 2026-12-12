@@ -294,12 +294,6 @@
         <layout class="QVBoxLayout" name="verticalLayout_2">
          <item>
           <widget class="QPushButton" name="define">
-           <property name="styleSheet">
-            <string notr="true">#define {
-    background-color: rgb(0, 170, 255);
-}
-</string>
-           </property>
            <property name="text">
             <string>确定</string>
            </property>

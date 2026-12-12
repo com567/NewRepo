@@ -69,6 +69,30 @@ QMessageBox QPushButton:hover {
     background-color: rgb(0, 0, 127);
 }
 
+/*--弹窗底部「确定 / 取消」按钮：全项目统一。
+    主按钮 objectName 固定为 define，次按钮固定为 remove；
+    新弹窗只要沿用这两个名字就自动拿到样式，不要再往 .ui 里写 styleSheet。--*/
+#define,
+#ConfirmPayBtn,
+#DoneBtn {
+    background-color: rgb(0, 170, 255);
+    color: rgb(255, 255, 255);
+}
+
+#define:hover,
+#ConfirmPayBtn:hover,
+#DoneBtn:hover {
+    background-color: rgb(0, 85, 255);
+    color: rgb(255, 255, 255);
+}
+
+/*--取消类按钮：底色交给系统原生，悬停变浅灰做按压力反馈--*/
+#remove:hover,
+#CancelBtn:hover,
+#ExitPayBtn:hover {
+    background-color: rgb(200, 200, 200);
+}
+
 
 QTreeView::indicator {
     width: 18px;

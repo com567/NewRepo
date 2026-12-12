@@ -1,6 +1,5 @@
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Delegate/TreeCheckDelegate.h"
-#include <QIcon>
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
@@ -16,7 +15,7 @@
 #include <QShowEvent>
 #include <QShortcut>
 #include <QStandardItem>
-
+#include <QIcon>
 namespace {
 
 	// 行上 id 的自定义 role：勾选状态用 Qt 原生 CheckStateRole，
