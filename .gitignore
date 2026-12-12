@@ -364,3 +364,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# 构建脚本里的 `>nul` 在 Git Bash 中会被当作重定向，在当前目录生成
+# 一个叫 nul 的 0 字节文件。Windows 保留设备名既打不开也删不掉，
+# 这里只防止它被误提交。
+nul
