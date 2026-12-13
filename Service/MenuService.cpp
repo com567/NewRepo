@@ -1,3 +1,4 @@
+#include "Common/Base/SensitiveWords.hpp"
 #include "Common/Constants/UserConstant.hpp"
 #include "Common/Redis/CacheCodec.hpp"
 #include "Common/Redis/RedisCache.h"
@@ -129,6 +130,16 @@ bool MenuService::insertMenu(const std::shared_ptr<Menu>& menu)
 	else if (NameSearch(menu->function_name)) {
 		throw std::runtime_error("菜单名称已存在");
 	}
+	// 敏感词兜底（界面已弹过警告框，这里防绕过）：菜单名/路由/组件都会展示在导航与页面上
+	if (const QString hit = SensitiveWords::firstMatch(menu->function_name); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("菜单名称包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(menu->path); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("路由地址包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(menu->component); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("组件路径包含敏感词：%1").arg(hit).toStdString());
+	}
 
 	// 按等级确定ID段位：一级1~50，二级51~250，三级251+
 	quint32 lo, hi;
@@ -239,6 +250,15 @@ bool MenuService::updateMenu(const std::shared_ptr<Menu>& menu)
 	}
 	if (menu->function_name.isEmpty() || menu->path.isEmpty()) {
 		throw std::runtime_error("菜单名称和路由地址不能为空");
+	}
+	if (const QString hit = SensitiveWords::firstMatch(menu->function_name); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("菜单名称包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(menu->path); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("路由地址包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(menu->component); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("组件路径包含敏感词：%1").arg(hit).toStdString());
 	}
 	//改了父节点时，新父节点不能是自己或自己的后代，否则整棵子树成环
 	if (menu->parent_id != 0) {

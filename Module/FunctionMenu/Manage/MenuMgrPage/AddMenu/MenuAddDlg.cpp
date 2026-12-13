@@ -1,5 +1,6 @@
 #include "Common/Constants/UserConstant.hpp"
 #include "Common/Notify/NotifyTipManager.h"
+#include "Common/Utils/SensitiveGuard.hpp"
 #include "Common/Widgets/PermissionCombo.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/Menu.hpp"
@@ -176,6 +177,15 @@ void MenuAddDlg::on_define_clicked()
 	if (create && m_existingNames.contains(ui->MenuName->text().trimmed())) {
 		NotifyTipManager::instance()->addNotifyTip(
 			NotifyTipBox::IconType::Error, QStringLiteral("菜单名称已存在"));
+		return;
+	}
+
+	// 敏感词闸门：菜单名称 / 路由名称 / 路由地址 / 组件路径都要过词库，命中即弹警告并拦下
+	if (SensitiveGuard::hit({ { QStringLiteral("菜单名称"), ui->MenuName->text() },
+			{ QStringLiteral("路由名称"), ui->RoutingName_2->text() },
+			{ QStringLiteral("路由地址"), ui->RoutingSite->text() },
+			{ QStringLiteral("组件路径"), ui->moudle_site->text() } },
+		this, true)) {
 		return;
 	}
 

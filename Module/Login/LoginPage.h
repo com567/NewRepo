@@ -37,6 +37,8 @@ signals:
 protected:
     void paintEvent(QPaintEvent* event)override;
     void resizeEvent(QResizeEvent* event)override;
+    // 登录页也要当 Coating 的视口，否则页面内的警告框（如注册昵称含敏感词）弹不出来
+    void showEvent(QShowEvent* event)override;
 
 private:
     std::unique_ptr<Ui::LoginPageClass> ui;

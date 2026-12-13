@@ -33,6 +33,13 @@ public:
 protected:
 signals:
 	void Ok_clicked();
+	/*
+	 * 三种收场方式（确定 / 取消 / 右上角关闭）都会发一次 Closed。
+	 * 调用方如果需要在提示框关掉之后接着做事（例如把警告框下面那个
+	 * 新增/修改弹窗重新挂回 Coating 遮罩，别让用户重填一遍），接这个信号最省事；
+	 * Ok_clicked 只在「确定」时发。
+	 */
+	void Closed();
 
 
 private:

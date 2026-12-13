@@ -14,6 +14,7 @@
 - 记住密码 `PasswordObfuscation`（`enc:`+XOR/Base64，非真加密）。
 - **输入框下方红色提示**：`rgb(255,0,0)` 的 `QLabel` 必须常驻占位（`minimumHeight=16`），且所在行用 `QGridLayout`（提示单独占一行）。横排 `QHBoxLayout` 里插提示行会把同排其它控件往下挤，看着像错位。
 - **邮箱统一 `@91.com`**：校验/规范化/提示文案全走 `Common/Utils/EmailValidator.hpp`（`isValid` 空值放行、`normalized` 域名小写、`errorText`），界面 + Service 双拦，别再写第二份正则。
+- **敏感词 = 所有文本字段的硬闸门**：弹窗点确定时 `SensitiveGuard::hit({ {字段名, 文本}... }, this, true)` → 命中弹 `MsgBox::Warning` 并 return；`MsgBox` 有 `Closed()` 信号，警告框关掉后要把弹窗 `popup` 回去。密码/手机号/邮箱不过词库。Service 三个写入口 throw 兜底。
 
 ## 构建
 - 设 MSVC `PATH/INCLUDE/LIB`（`VC\Tools\MSVC\14.44.35207`、SDK `D:\Windows Kits\10\10.0.26100.0`）后跑 `...\CMake\Ninja\ninja.exe -C out\build\debug HdyStudentManager`。Qt 6.11.1 msvc2022_64。

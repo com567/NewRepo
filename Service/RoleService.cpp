@@ -1,4 +1,5 @@
 #include "RoleService.h"
+#include "Common/Base/SensitiveWords.hpp"
 #include "Common/Redis/CacheCodec.hpp"
 #include "Common/Redis/RedisCache.h"
 #include "ContextHolder.h"
@@ -115,6 +116,13 @@ namespace {
 		static const QRegularExpression keyRe(QStringLiteral("^[A-Za-z0-9_]+$"));
 		if (!keyRe.match(role->role_key).hasMatch()) {
 			throw std::runtime_error("权限标识只能包含字母、数字和下划线");
+		}
+		// 敏感词兜底：界面已经弹过警告框，这里防绕过（角色名/备注都是展示字段）
+		if (const QString hit = SensitiveWords::firstMatch(role->role_name); !hit.isEmpty()) {
+			throw std::runtime_error(QStringLiteral("角色名称包含敏感词：%1").arg(hit).toStdString());
+		}
+		if (const QString hit = SensitiveWords::firstMatch(role->remark); !hit.isEmpty()) {
+			throw std::runtime_error(QStringLiteral("备注包含敏感词：%1").arg(hit).toStdString());
 		}
 	}
 

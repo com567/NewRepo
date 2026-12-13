@@ -17,9 +17,14 @@ MsgBox::MsgBox(IconType Type, QWidget* parent)
     setAttribute(Qt::WA_TranslucentBackground);
 
 	setIconType(m_IconType);
-	connect(ui->CloseBtn, &QToolButton::clicked, this, [this] {this->close(); });
-	connect(ui->whetherBtn, &QDialogButtonBox::rejected, this, [this] {this->hide(); });
-	connect(ui->whetherBtn, &QDialogButtonBox::accepted, this, [this] {emit Ok_clicked();this->hide();});
+	// 三个出口都补发 Closed：调用方靠它做「提示框关掉后恢复下层弹窗」这类收尾
+	connect(ui->CloseBtn, &QToolButton::clicked, this, [this] { emit Closed(); this->close(); });
+	connect(ui->whetherBtn, &QDialogButtonBox::rejected, this, [this] { emit Closed(); this->hide(); });
+	connect(ui->whetherBtn, &QDialogButtonBox::accepted, this, [this] {
+		emit Ok_clicked();
+		this->hide();
+		emit Closed();
+	});
 }
 
 MsgBox::~MsgBox()

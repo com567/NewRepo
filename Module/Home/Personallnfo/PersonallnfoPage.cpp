@@ -1,6 +1,7 @@
 #include "Service/UserService.h"
 #include "Common/Utils/AsyncDbTask.hpp"
 #include "Common/Utils/Coating.h"
+#include "Common/Utils/SensitiveGuard.hpp"
 #include "Common/Utils/Utils.h"
 #include "PersonallnfoPage.h"
 #include "Domain/Entity/User.hpp"
@@ -83,6 +84,13 @@ void PersonallnfoPage::setAvatar(const QPixmap& pix)
 
 void PersonallnfoPage::setNickName(const QString& nick_name)
 {
+	// 敏感词闸门：昵称是展示字段，命中就弹警告并把输入框恢复成原昵称，不发写请求
+	if (SensitiveGuard::hit({ { QStringLiteral("昵称"), nick_name } }, this, false)) {
+		if (auto self = ContextHolder::instance()->getSelf()) {
+			ui->nick_name->setText(self->nickName);
+		}
+		return;
+	}
 	AsyncDb::run(this,
 		[nick_name]() -> AsyncWriteResult {
 			return UserService::instance()->modify_nickName(nick_name)

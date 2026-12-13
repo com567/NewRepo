@@ -54,7 +54,12 @@ private:
 namespace sensitive_words_detail {
 
 /*
- * 内置示例词库：都是「不适合当作用户账号/昵称展示」的姓名。
+ * 内置词库分四组：
+ *   1. 政治人物（近现代 / 当代 / 外国）—— 不适合当作用户账号、昵称、部门名展示；
+ *   2. 侮辱性辱骂词汇；
+ *   3. 歧视性 / 侮辱性称谓；
+ *   4. 历史伤痛类称谓。
+ * 后三组是"任何可输入文本的字段"都不该出现的词，由各表单在点确定时统一拦截。
  * 需要扩充时优先调 SensitiveWords::add()，或在这里按同样格式加 QStringLiteral。
  */
 inline const std::vector<QString>& builtin()
@@ -107,7 +112,49 @@ inline const std::vector<QString>& builtin()
 		QStringLiteral("斯塔默"),
 		QStringLiteral("苏纳克"),
 		QStringLiteral("梅洛尼"),
-		QStringLiteral("卢拉")
+		QStringLiteral("卢拉"),
+
+		// —— 侮辱性 / 辱骂词汇 ——
+		// 命中即拦：这些词出现在账号、昵称、部门名、菜单名、角色名、备注里都是不当展示
+		QStringLiteral("你他妈"),
+		QStringLiteral("他妈的"),
+		QStringLiteral("妈的"),
+		QStringLiteral("去你妈"),
+		QStringLiteral("滚你妈"),
+		QStringLiteral("操你妈"),
+		QStringLiteral("草你妈"),
+		QStringLiteral("日你妈"),
+		QStringLiteral("草泥马"),
+		QStringLiteral("狗日的"),
+		QStringLiteral("狗娘养的"),
+		QStringLiteral("王八蛋"),
+		QStringLiteral("傻逼"),
+		QStringLiteral("傻B"),
+		QStringLiteral("傻比"),
+		QStringLiteral("煞笔"),
+		QStringLiteral("沙比"),
+		QStringLiteral("二逼"),
+		QStringLiteral("贱人"),
+		QStringLiteral("贱货"),
+		QStringLiteral("婊子"),
+		QStringLiteral("畜生"),
+		QStringLiteral("杂种"),
+		QStringLiteral("卧槽"),
+		QStringLiteral("我操"),
+
+		// —— 歧视性 / 侮辱性称谓 ——
+		QStringLiteral("东亚病夫"),
+		QStringLiteral("支那"),
+		QStringLiteral("小日本"),
+		QStringLiteral("日本鬼子"),
+		QStringLiteral("高丽棒子"),
+		QStringLiteral("阿三"),
+		QStringLiteral("黑鬼"),
+		QStringLiteral("尼哥"),
+		QStringLiteral("娘炮"),
+
+		// —— 历史伤痛类称谓：不作为名称/备注等展示字段出现 ——
+		QStringLiteral("慰安妇")
 	};
 	return dict;
 }

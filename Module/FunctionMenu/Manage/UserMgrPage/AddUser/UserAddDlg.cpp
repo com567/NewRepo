@@ -1,4 +1,5 @@
 #include "Common/Notify/NotifyTipManager.h"
+#include "Common/Utils/SensitiveGuard.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/User.hpp"
 #include "Service/UserService.h"
@@ -122,6 +123,21 @@ void UserAddDlg::on_define_clicked()
 		|| (create && (user->userName.isEmpty() || user->password.isEmpty()))) {
 		NotifyTipManager::instance()->addNotifyTip(
 			NotifyTipBox::IconType::Error, QStringLiteral("带 * 为必填项"));
+		return;
+	}
+
+	/*
+	 * 敏感词闸门：账号与昵称都过词库，命中就弹警告框拦下，不进入写库流程。
+	 * 修改态账号只读、改不了，所以只查昵称——否则历史数据里带敏感词的账号
+	 * 会永远存不了，管理员连改昵称都做不到。
+	 * 密码不查：它是密文输入、不参与任何展示，且限制密码用词只会让用户没法
+	 * 设置自己想要的强密码。
+	 */
+	const bool blocked = create
+		? SensitiveGuard::hit({ { QStringLiteral("账号"), user->userName },
+				{ QStringLiteral("昵称"), user->nickName } }, this, true)
+		: SensitiveGuard::hit({ { QStringLiteral("昵称"), user->nickName } }, this, true);
+	if (blocked) {
 		return;
 	}
 

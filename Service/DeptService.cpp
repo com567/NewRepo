@@ -1,9 +1,11 @@
 #include "DeptService.h"
+#include "Common/Base/SensitiveWords.hpp"
 #include "Common/Utils/EmailValidator.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/User.hpp"
 #include <QHash>
 #include <limits>
+#include <stdexcept>
 
 namespace {
 
@@ -152,6 +154,20 @@ bool DeptService::insertDept(const std::shared_ptr<Dept>& dept, const QSqlDataba
 		return false;
 	}
 	dept->email = EmailValidator::normalized(dept->email);
+	/*
+	 * 敏感词兜底（与 MenuService / RoleService 同口径，抛异常是为了让界面拿到
+	 * 具体原因：DeptAddDlg 的写入任务会把异常文本直接当提示显示）。
+	 * 部门名、负责人、备注都是展示字段，电话是纯数字不必过词库。
+	 */
+	if (const QString hit = SensitiveWords::firstMatch(dept->dept_name); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("部门名称包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(dept->leader); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("负责人包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(dept->remark); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("备注包含敏感词：%1").arg(hit).toStdString());
+	}
 
 	/*
 	 * 显示顺序一律由服务端推导，忽略调用方传进来的值：
@@ -199,6 +215,15 @@ bool DeptService::updateDept(const std::shared_ptr<Dept>& dept, const QSqlDataba
 	dept->ancestors = origin->ancestors;
 	dept->dept_name = dept->dept_name.trimmed();
 	dept->email = EmailValidator::normalized(dept->email);
+	if (const QString hit = SensitiveWords::firstMatch(dept->dept_name); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("部门名称包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(dept->leader); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("负责人包含敏感词：%1").arg(hit).toStdString());
+	}
+	if (const QString hit = SensitiveWords::firstMatch(dept->remark); !hit.isEmpty()) {
+		throw std::runtime_error(QStringLiteral("备注包含敏感词：%1").arg(hit).toStdString());
+	}
 	dept->update_by = currentUserName();
 	return dao->updateDept(dept, con);
 }

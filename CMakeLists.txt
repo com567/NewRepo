@@ -138,6 +138,7 @@ set(PROJECT_SOURCES
     Common/Utils/Coating.cpp
     Common/Utils/AsyncDbTask.hpp
     Common/Utils/EmailValidator.hpp
+    Common/Utils/SensitiveGuard.hpp
     Common/Utils/Utils.h
     Common/Utils/Utils.cpp
 

@@ -1,4 +1,5 @@
 #include "Common/Notify/NotifyTipManager.h"
+#include "Common/Utils/SensitiveGuard.hpp"
 #include "Common/Widgets/PermissionCombo.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/Role.hpp"
@@ -245,6 +246,13 @@ void RoleAddDlg::on_define_clicked()
 	if (m_isCreate && m_existingKeys.contains(role->role_key)) {
 		NotifyTipManager::instance()->addNotifyTip(
 			NotifyTipBox::IconType::Error, QStringLiteral("权限标识已存在"));
+		return;
+	}
+
+	// 敏感词闸门：角色名称 / 备注过词库；权限标识是下拉里的英文 key，不参与展示
+	if (SensitiveGuard::hit({ { QStringLiteral("角色名称"), role->role_name },
+			{ QStringLiteral("备注"), role->remark } },
+		this, true)) {
 		return;
 	}
 

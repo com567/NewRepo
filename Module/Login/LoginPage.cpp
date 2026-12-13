@@ -1,5 +1,7 @@
 #include "Common/Base/SensitiveWords.hpp"
 #include "Common/Notify/NotifyTipManager.h"
+#include "Common/Utils/Coating.h"
+#include "Common/Utils/SensitiveGuard.hpp"
 #include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Widgets/ClickLabel.h"
 #include "Common/Redis/CacheCodec.hpp"
@@ -192,10 +194,8 @@ void LoginPage::on_RegBtn1_clicked()
      }
 
      else {
-         if (auto hit = SensitiveWords::firstMatch(input_nick_name); !hit.isEmpty()) {
-             NotifyTipManager::instance()->addNotifyTip(
-                 NotifyTipBox::IconType::Error,
-                 QStringLiteral("用户名包含敏感词：%1").arg(hit));
+         // 敏感词闸门：注册昵称命中词库就弹警告框拦下，不发注册请求
+         if (SensitiveGuard::hit({ { QStringLiteral("用户名"), input_nick_name } }, this, false)) {
              return;
          }
          ui->RegBtn1->setEnabled(false);
@@ -309,6 +309,14 @@ void LoginPage::resizeEvent(QResizeEvent* event)
     ui->LoginWiget->move(x, y);
     // 若当前显示的是其它 widget，也可统一处理：
     if (widget) widget->move(x, y);
+}
+
+void LoginPage::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    // Coating 是全局遮罩，视口在页面之间切换；不抢回来，注册时的
+    // 敏感词警告框会因为 m_viewPort 为空而直接 return，界面上什么都不出现
+    Coating::instance()->setViewPort(this);
 }
 
 

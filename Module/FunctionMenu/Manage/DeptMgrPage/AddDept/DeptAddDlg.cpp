@@ -1,5 +1,6 @@
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/EmailValidator.hpp"
+#include "Common/Utils/SensitiveGuard.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/Dept.hpp"
 #include "Service/DeptService.h"
@@ -225,6 +226,14 @@ void DeptAddDlg::on_define_clicked()
 	if (m_existingNames.contains(name) && !sameAsOrigin) {
 		NotifyTipManager::instance()->addNotifyTip(
 			NotifyTipBox::IconType::Error, QStringLiteral("部门名称已存在"));
+		return;
+	}
+	// 敏感词闸门：部门名/负责人/备注任一命中就弹警告框并拦下这次保存。
+	// 电话是纯数字、邮箱单独走 @91.com 校验，都不必再过词库。
+	if (SensitiveGuard::hit({ { QStringLiteral("部门名称"), name },
+			{ QStringLiteral("负责人"), ui->leader->text() },
+			{ QStringLiteral("备注"), ui->remark->text() } },
+		this, true)) {
 		return;
 	}
 	// 邮箱不合规直接拦住：新增和修改都不许落库，红字已经挂在输入框下面了
