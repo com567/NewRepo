@@ -196,15 +196,35 @@
    </item>
    <item>
     <widget class="QWidget" name="row4" native="true">
-     <layout class="QHBoxLayout" name="row4Layout">
-      <item>
+     <!-- 用网格而不是横排：错误提示占第 1 行，邮箱输入框仍在第 0 行，
+          行高由第 0 行的 25px 决定，同排的「备注」不会因为多了提示行而下移 -->
+     <layout class="QGridLayout" name="row4Layout">
+      <property name="horizontalSpacing">
+       <number>8</number>
+      </property>
+      <property name="verticalSpacing">
+       <number>2</number>
+      </property>
+      <property name="leftMargin">
+       <number>0</number>
+      </property>
+      <property name="topMargin">
+       <number>0</number>
+      </property>
+      <property name="rightMargin">
+       <number>0</number>
+      </property>
+      <property name="bottomMargin">
+       <number>0</number>
+      </property>
+      <item row="0" column="0">
        <widget class="QLabel" name="emailLabel">
         <property name="text">
          <string>邮箱</string>
         </property>
        </widget>
       </item>
-      <item>
+      <item row="0" column="1">
        <widget class="QLineEdit" name="email">
         <property name="minimumSize">
          <size>
@@ -212,9 +232,12 @@
           <height>25</height>
          </size>
         </property>
+        <property name="placeholderText">
+         <string>name@91.com</string>
+        </property>
        </widget>
       </item>
-      <item>
+      <item row="0" column="2">
        <spacer name="row4Spacer">
         <property name="orientation">
          <enum>Qt::Orientation::Horizontal</enum>
@@ -227,7 +250,7 @@
         </property>
        </spacer>
       </item>
-      <item>
+      <item row="0" column="3">
        <widget class="QLabel" name="remarkLabel">
         <property name="toolTip">
          <string>如：分公司 / 普通部门</string>
@@ -237,13 +260,29 @@
         </property>
        </widget>
       </item>
-      <item>
+      <item row="0" column="4">
        <widget class="QLineEdit" name="remark">
         <property name="minimumSize">
          <size>
           <width>180</width>
           <height>25</height>
          </size>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLabel" name="emailError">
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="styleSheet">
+         <string notr="true">color: rgb(255, 0, 0);</string>
+        </property>
+        <property name="text">
+         <string/>
         </property>
        </widget>
       </item>

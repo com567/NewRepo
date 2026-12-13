@@ -137,6 +137,7 @@ set(PROJECT_SOURCES
     Common/Utils/Coating.h
     Common/Utils/Coating.cpp
     Common/Utils/AsyncDbTask.hpp
+    Common/Utils/EmailValidator.hpp
     Common/Utils/Utils.h
     Common/Utils/Utils.cpp
 

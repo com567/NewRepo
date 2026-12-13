@@ -1,4 +1,5 @@
 #include "DeptService.h"
+#include "Common/Utils/EmailValidator.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/User.hpp"
 #include <QHash>
@@ -146,6 +147,11 @@ bool DeptService::insertDept(const std::shared_ptr<Dept>& dept, const QSqlDataba
 
 	dept->create_by = currentUserName();
 	dept->dept_name = dept->dept_name.trimmed();
+	// 邮箱兜底：界面已经拦过一遍，这里再判一次，防止别的调用路径绕过 UI 写进不合规地址
+	if (!EmailValidator::isValid(dept->email)) {
+		return false;
+	}
+	dept->email = EmailValidator::normalized(dept->email);
 
 	/*
 	 * 显示顺序一律由服务端推导，忽略调用方传进来的值：
@@ -177,6 +183,10 @@ bool DeptService::updateDept(const std::shared_ptr<Dept>& dept, const QSqlDataba
 	if (!dept || dept->dept_name.trimmed().isEmpty()) {
 		return false;
 	}
+	// 同 insertDept：邮箱必须落在 @91.com 域内，改也不许改成别的域名
+	if (!EmailValidator::isValid(dept->email)) {
+		return false;
+	}
 	auto* dao = DeptDao::instance();
 	const auto origin = dao->GetDeptById(dept->dept_id, con);
 	if (!origin) {
@@ -188,6 +198,7 @@ bool DeptService::updateDept(const std::shared_ptr<Dept>& dept, const QSqlDataba
 	}
 	dept->ancestors = origin->ancestors;
 	dept->dept_name = dept->dept_name.trimmed();
+	dept->email = EmailValidator::normalized(dept->email);
 	dept->update_by = currentUserName();
 	return dao->updateDept(dept, con);
 }

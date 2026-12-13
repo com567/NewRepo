@@ -12,6 +12,8 @@
 - 搜索按钮统一 `QPushButton` 纯文字 + 同一份 QSS（`rgb(85,170,255)`/白字/`padding:5px 16px`/悬停 `rgb(0,85,255)`），不带图标；别写 `border:none`（抹掉默认内边距，文字贴边）。
 - **弹窗主/次按钮 objectName 固定 `define`/`remove`**，样式只在 `Resources/qss/style.css` 写一次（蓝 `rgb(0,170,255)` 白字 → 悬停 `rgb(0,85,255)`；取消悬停 `rgb(200,200,200)`）。新弹窗沿用这两个名字即自动生效，**禁止**再往 .ui 写按钮 styleSheet。`#ConfirmPayBtn/#DoneBtn` 同主按钮，`#CancelBtn/#ExitPayBtn` 同取消。
 - 记住密码 `PasswordObfuscation`（`enc:`+XOR/Base64，非真加密）。
+- **输入框下方红色提示**：`rgb(255,0,0)` 的 `QLabel` 必须常驻占位（`minimumHeight=16`），且所在行用 `QGridLayout`（提示单独占一行）。横排 `QHBoxLayout` 里插提示行会把同排其它控件往下挤，看着像错位。
+- **邮箱统一 `@91.com`**：校验/规范化/提示文案全走 `Common/Utils/EmailValidator.hpp`（`isValid` 空值放行、`normalized` 域名小写、`errorText`），界面 + Service 双拦，别再写第二份正则。
 
 ## 构建
 - 设 MSVC `PATH/INCLUDE/LIB`（`VC\Tools\MSVC\14.44.35207`、SDK `D:\Windows Kits\10\10.0.26100.0`）后跑 `...\CMake\Ninja\ninja.exe -C out\build\debug HdyStudentManager`。Qt 6.11.1 msvc2022_64。

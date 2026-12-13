@@ -1,10 +1,25 @@
 #include "Common/Notify/NotifyTipManager.h"
+#include "Common/Utils/EmailValidator.hpp"
 #include "ContextHolder.h"
 #include "Domain/Entity/Dept.hpp"
 #include "Service/DeptService.h"
 #include "DeptAddDlg.h"
 #include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QStandardItemModel>
+
+/*
+ * 同步邮箱输入框下方的红色提示，返回是否通过校验。
+ * 空值放行：邮箱是选填项，只要填了就必须是 name@91.com。
+ * 提示文案与规则都从 EmailValidator 取，界面和 Service 不会各说各话。
+ */
+static bool applyEmailValidation(QLineEdit* edit, QLabel* error)
+{
+	const bool ok = EmailValidator::isValid(edit->text());
+	error->setText(ok ? QString() : EmailValidator::errorText());
+	return ok;
+}
 
 DeptAddDlg::DeptAddDlg(QWidget* parent)
 	: QWidget(parent)
@@ -15,6 +30,21 @@ DeptAddDlg::DeptAddDlg(QWidget* parent)
 
 	connect(ui->PreviousDept, &QComboBox::currentIndexChanged,
 		this, &DeptAddDlg::refreshLevelHint);
+	// 边输边校验：但只打到第一个字符就红一片太吵，所以
+	//   含 @ 之后才实时判（说明开始写域名了）
+	//   失焦时无论如何补判一次（漏了 @ 的也能提示）
+	//   清空时直接收掉红字
+	connect(ui->email, &QLineEdit::textChanged, this, [this](const QString& text) {
+		const QString value = text.trimmed();
+		if (value.isEmpty() || !value.contains(QLatin1Char('@'))) {
+			ui->emailError->clear();
+			return;
+		}
+		applyEmailValidation(ui->email, ui->emailError);
+	});
+	connect(ui->email, &QLineEdit::editingFinished, this, [this]() {
+		applyEmailValidation(ui->email, ui->emailError);
+	});
 	setEditDept(nullptr);
 }
 
@@ -39,6 +69,7 @@ void DeptAddDlg::clearFields()
 	ui->leader->clear();
 	ui->phone->clear();
 	ui->email->clear();
+	ui->emailError->clear();   // clear() 在已是空串时不发 textChanged，这里兜底收掉红字
 	ui->remark->clear();
 	ui->ActiveYes->setChecked(true);
 	ui->ActiveNo->setChecked(false);
@@ -120,6 +151,8 @@ void DeptAddDlg::setEditDept(const std::shared_ptr<Dept>& dept)
 	ui->show_index->setValue(static_cast<int>(dept->order_num));
 	ui->leader->setText(dept->leader);
 	ui->phone->setText(dept->phone);
+	// setText 会发 textChanged，历史数据不合规时这里会直接把红字亮出来，
+	// 提醒管理员顺手改掉，改不动就提交不了
 	ui->email->setText(dept->email);
 	ui->remark->setText(dept->remark);
 	ui->ActiveYes->setChecked(dept->is_active != 0);
@@ -194,6 +227,14 @@ void DeptAddDlg::on_define_clicked()
 			NotifyTipBox::IconType::Error, QStringLiteral("部门名称已存在"));
 		return;
 	}
+	// 邮箱不合规直接拦住：新增和修改都不许落库，红字已经挂在输入框下面了
+	if (!applyEmailValidation(ui->email, ui->emailError)) {
+		NotifyTipManager::instance()->addNotifyTip(
+			NotifyTipBox::IconType::Error, EmailValidator::errorText());
+		ui->email->setFocus();
+		ui->email->selectAll();
+		return;
+	}
 
 	auto dept = create ? std::make_shared<Dept>() : std::make_shared<Dept>(*m_editDept);
 	dept->dept_name = name;
@@ -202,7 +243,7 @@ void DeptAddDlg::on_define_clicked()
 	dept->order_num = static_cast<quint16>(ui->show_index->value());
 	dept->leader = ui->leader->text().trimmed();
 	dept->phone = ui->phone->text().trimmed();
-	dept->email = ui->email->text().trimmed();
+	dept->email = EmailValidator::normalized(ui->email->text());
 	dept->remark = ui->remark->text().trimmed();
 	dept->is_active = ui->ActiveNo->isChecked() ? 0 : 1;
 
