@@ -661,7 +661,7 @@ background-color: rgb(255, 255, 255);
   </customwidget>
  </customwidgets>
  <resources>
-  <include location="../../../../Resource.qrc"/>
+  <include location="../../../../../Resource.qrc"/>
  </resources>
  <connections/>
 </ui>

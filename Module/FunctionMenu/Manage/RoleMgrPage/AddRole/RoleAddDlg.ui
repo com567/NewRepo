@@ -150,8 +150,8 @@
           <widget class="QTreeView" name="menuTreeView">
            <property name="minimumSize">
             <size>
-             <width>0</width>
-             <height>160</height>
+             <width>258</width>
+             <height>258</height>
             </size>
            </property>
            <property name="headerHidden">
@@ -315,7 +315,7 @@
   </layout>
  </widget>
  <resources>
-  <include location="../../../../Resource.qrc"/>
+  <include location="../../../../../Resource.qrc"/>
  </resources>
  <connections/>
 </ui>
