@@ -2,19 +2,19 @@
 #include "Common/Delegate/TreeCheckDelegate.h"
 #include "Common/Delegate/MappingDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
-#include "Common/Utils/Coating.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
-#include "ContextHolder.h"
+#include "Common/Utils/Coating.h"
 #include "Domain/Entity/Dept.hpp"
 #include "Service/DeptService.h"
 #include "AddDept/DeptAddDlg.h"
+#include "ContextHolder.h"
 #include "DeptMgrPage.h"
+#include <QStandardItem>
 #include <QHeaderView>
 #include <QKeySequence>
 #include <QSettings>
 #include <QShowEvent>
 #include <QShortcut>
-#include <QStandardItem>
 #include <QIcon>
 namespace {
 
