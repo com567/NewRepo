@@ -1,6 +1,6 @@
-#include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Delegate/TreeCheckDelegate.h"
 #include "Common/Delegate/MappingDelegate.h"
+#include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
 #include "Common/Utils/Coating.h"
