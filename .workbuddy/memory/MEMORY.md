@@ -15,6 +15,8 @@
 - **输入框下方红色提示**：`rgb(255,0,0)` 的 `QLabel` 必须常驻占位（`minimumHeight=16`），且所在行用 `QGridLayout`（提示单独占一行）。横排 `QHBoxLayout` 里插提示行会把同排其它控件往下挤，看着像错位。
 - **邮箱统一 `@91.com`**：校验/规范化/提示文案全走 `Common/Utils/EmailValidator.hpp`（`isValid` 空值放行、`normalized` 域名小写、`errorText`），界面 + Service 双拦，别再写第二份正则。
 - **敏感词 = 所有文本字段的硬闸门**：弹窗点确定时 `SensitiveGuard::hit({ {字段名, 文本}... }, this, true)` → 命中弹 `MsgBox::Warning` 并 return；`MsgBox` 有 `Closed()` 信号，警告框关掉后要把弹窗 `popup` 回去。密码/手机号/邮箱不过词库。Service 三个写入口 throw 兜底。
+- **上传文件 = `UploadFiles` 弹窗 + `FileTransfer` 任务**（本地落盘 `profilePath()/uploads`，无 Qt Network，接服务端只改 `run()` 读写循环）。`QThreadPool::start(new FileTransfer)` + `setAutoDelete`，**不能有 parent**；取消必须删半截文件、同名加 ` (n)` 且重名判定加锁、最后用 `target.size()` 核对。入口 `UserMgrPage::on_upload_files_clicked`。图标全走 Resources 里 iconfont 导出的 svg，不用 `QFileIconProvider`。
+- **手写 `.ui` 三个坑**：① `<spacer>` 默认 Expanding，固定间距必须写 `sizeType=Fixed`，否则内容整体下坠；② 两个 Expanding 也不 1:1 分，居中要在 cpp `setStretch(0,1)`/`setStretch(count()-1,1)`；③ `<cursorShape>` 只写 `PointingHandCursor`（写 `Qt::PointingHandCursor` 会被 uic 拼成双层前缀），而 `<enum>` 要写完整限定名。改完必看 `ui_*.h` 实际生成结果。
 
 ## 构建
 - 设 MSVC `PATH/INCLUDE/LIB`（`VC\Tools\MSVC\14.44.35207`、SDK `D:\Windows Kits\10\10.0.26100.0`）后跑 `...\CMake\Ninja\ninja.exe -C out\build\debug HdyStudentManager`。Qt 6.11.1 msvc2022_64。

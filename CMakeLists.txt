@@ -127,6 +127,11 @@ set(PROJECT_SOURCES
 	Common/Widgets/PagingDevice/PagingDevice.h
 	Common/Widgets/ListStateOverlay/ListStateOverlay.h
 	Common/Widgets/ListStateOverlay/ListStateOverlay.cpp
+	Common/Widgets/UploadFiles/UploadFiles.h
+	Common/Widgets/UploadFiles/UploadFiles.cpp
+	Common/Widgets/UploadFiles/UploadFiles.ui
+	Common/Widgets/UploadFiles/UploadFileItem.h
+	Common/Widgets/UploadFiles/UploadFileItem.cpp
 
 
 
@@ -137,6 +142,8 @@ set(PROJECT_SOURCES
     Common/Utils/Coating.h
     Common/Utils/Coating.cpp
     Common/Utils/AsyncDbTask.hpp
+    Common/Utils/FileTransfer.h
+    Common/Utils/FileTransfer.cpp
     Common/Utils/EmailValidator.hpp
     Common/Utils/SensitiveGuard.hpp
     Common/Utils/Utils.h

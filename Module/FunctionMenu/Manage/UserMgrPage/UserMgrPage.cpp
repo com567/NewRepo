@@ -6,6 +6,7 @@
 #include "Common/Widgets/MsgBox/MsgBox.h"
 #include "AddUser/UserAddDlg.h"
 #include "Common/Utils/Coating.h"
+#include "Common/Widgets/UploadFiles/UploadFiles.h"
 #include "Service/UserService.h"
 #include "ContextHolder.h"
 #include "Domain/Entity/User.hpp"
@@ -321,6 +322,10 @@ UserMgrPage::~UserMgrPage()
 		Coating::instance()->dismiss(m_addDlg);
 		delete m_addDlg.data();
 	}
+	if (m_uploadDlg) {
+		Coating::instance()->dismiss(m_uploadDlg);
+		delete m_uploadDlg.data();
+	}
 	if (m_msgBox) {
 		Coating::instance()->dismiss(m_msgBox);
 		delete m_msgBox.data();
@@ -508,6 +513,21 @@ void UserMgrPage::on_Add_clicked()
 	}
 	m_addDlg->setUser(nullptr);   // 顶部 Add / 操作列新增都回到新增态
 	Coating::instance()->popup(m_addDlg.data());
+}
+
+void UserMgrPage::on_upload_files_clicked()
+{
+	// 上传只是把文件落盘，不改任何业务数据，所以不套超管闸门：
+	// 能不能进这个页面已经由菜单权限决定了
+	if (!m_uploadDlg) {
+		m_uploadDlg = new UploadFiles;
+		connect(m_uploadDlg.data(), &UploadFiles::uploaded, this,
+			[](const QStringList& targetPaths) {
+				NotifyTipManager::instance()->addNotifyTip(NotifyTipBox::IconType::Success,
+					QStringLiteral("已上传 %1 个文件").arg(targetPaths.size()));
+			});
+	}
+	Coating::instance()->popup(m_uploadDlg.data());
 }
 
 

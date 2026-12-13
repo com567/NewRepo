@@ -377,6 +377,9 @@ HdyStudentManager/
 | `AvatarChoose` | `QWidget` | `Widgets/AvatarChoose/` | 头像裁剪窗口；`sig_avatar_affirm(QPixmap&)` |
 | `AvatarChooseBox` | `QWidget` | `Widgets/AvatarChoose/` | 裁剪画板；`pixmapChanged(const QPixmap)` |
 | `PagingDevice` | `QWidget` | `Widgets/PagingDevice/` | 分页条；`signal pageChanged(int)` |
+| `UploadFiles` | `QWidget` | `Widgets/UploadFiles/` | 文件上传弹窗：拖拽 / 选文件 / 选文件夹，选中即传；`signal uploaded(const QStringList& 目标路径)` |
+| `UploadFileItem` | `QWidget` | `Widgets/UploadFiles/` | 上传队列的一行（图标 + 名 + 进度条 + 状态）；`finished(UploadFileItem*)` / `removed(UploadFileItem*)` |
+| `FileTransfer` | `QObject` + `QRunnable` | `Utils/FileTransfer.h` | 单文件传输任务：64KB 分块、进度节流 256KB、可取消、重名自动加 `(n)`；`static uploadDir()` |
 | `FloatingLayout` | `QWidget` | `Widgets/FloatingLayout/` | 自动换行流式布局（**未加入 CMake，未使用**） |
 
 ---
@@ -660,6 +663,14 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 - **部门三级 ID 规则**：`dept` 表一级固定 ID `1`（总公司）、二级 `[2,50]`（分公司）、三级 `[51, UINT32_MAX]`（大型部门）；三级以下由分公司自行管理，不入库。`DeptService::idSegmentForParent()` 收口段位，`DeptDao::insertDeptWithId()` 在同一事务里找空洞并插入。删除是伪删除，但**只允许删叶子节点**：`deleteDept` / `deleteDepts` 先整批校验，任一所选节点还有下级就整批拒绝（超管也不例外），不做级联删子树——级联是个不可撤销的大动作，一旦点错整棵树就没了。伪删除行仍占主键，ID **不复用**。修改态锁住上级下拉，避免级联重写 `ancestors`。
 - **显示顺序（`order_num`）自动推导**：新增时不允许外部指定，`DeptService::insertDept()` 按「同级（同 `parent_id`）已有最大 `order_num` + 1」算出来，同级没有部门则从 1 开始；总公司固定 1。`DeptDao::MaxOrderNum()` **不过滤 `is_deleted`**，所以删掉中间某个部门后新增仍排末尾，不会去补它腾出来的号——和主键不复用是同一套口径。新增弹窗里的「显示顺序」框是**只读预览**：`DeptMgrPage` 首屏那次 `GetDeptTreeWithOrders()` 已经把每个父节点的最大序号一起取回（`m_maxOrderNums`），切换上级时本地查表算出「这条会排第几」，不额外发 query；真正落库的值仍由 Service 再算一次（界面传来的值一律被覆盖）。修改态保留可编辑，管理员可以手工调整既有部门的顺序。
 - **部门邮箱必须是 `@91.com`**：`Common/Utils/EmailValidator.hpp`（header-only）是唯一规则来源——`isValid()` 空值放行（邮箱选填）、非空必须是 `name@91.com`（域名大小写不敏感、本地部分禁首尾点与连续点），`normalized()` 落库前去空白并把域名转小写，`errorText()` 是界面提示文案。`DeptAddDlg` 在输入出现 `@` 之后实时校验（只打本地部分时不亮红字，免得第一个字符就红一片）、失焦补判一次、点确定再拦一次；不合规时在输入框**正下方**的 `emailError` 上挂红字（`rgb(255,0,0)`）。`DeptService::insertDept / updateDept` 各再判一次兜底，绕过界面也写不进别的域名。弹窗这一行用 `QGridLayout` 排版（提示占第 1 行），错误行恒定占 16px 高度，所以红字出现/消失时同排的「备注」不会上下跳。新增其它邮箱输入框直接 include 这个头文件即可，不要另写正则。
+- **文件上传 = `UploadFiles` 弹窗 + `FileTransfer` 任务**：入口在用户管理页工具栏的 `upload_files` 按钮（`UserMgrPage::on_upload_files_clicked`），弹窗照常交给 `Coating::popup()`，因此析构时同样要先 `dismiss` 再 `delete`。选中即开始，没有「开始上传」按钮。
+    - 传输目标是 `FileTransfer::uploadDir()`，即 `Config::profilePath()/uploads`；`profilePath` 为空时退到 `QStandardPaths::AppDataLocation`。**当前是本地落盘，不是网络上传**——项目只挂了 Qt Core/Gui/Sql/Widgets，没有 Qt Network。接真实服务端时只改 `FileTransfer::run()` 里那段读写循环，`progressed` / `finished` 信号、`cancel()` 语义、线程池生命周期都不用动，`UploadFiles` 完全不感知。
+    - `FileTransfer` 是 `QObject + QRunnable`，走 `QThreadPool::start(new FileTransfer(...))`，属于「允许裸 new」的两处例外之一（`setAutoDelete(true)`，交给线程池删）。**它不能有 parent**，否则线程池和 Qt 各删一次。调用方手里的指针只用来 `cancel()`，`finished` 回来之后必须立刻置空。
+    - 分块 64KB、进度每 256KB 或收尾报一次（太密会刷爆事件队列）；取消后**删掉写了一半的目标文件**，不能让用户以为传成功了；同名文件自动加 ` (1)` ` (2)` 后缀，重名判定加 `QMutex` 串行，否则并发任务会算出同一个目标名。
+    - 单文件上限 500MB、单次 100 个、目录递归深度 8（防止把盘符根目录拖进来扫全盘），跳过的数量会在通知里说清楚，不做静默丢弃。
+    - 标题栏的「最小化」在遮罩弹窗里做不了真正的收起，实现为「解除遮罩绑定 + hide」：上传继续跑，回到入口再点开会原样回来；「关闭」= 取消全部未完成任务。
+- **`.ui` 里的 `<spacer>` 默认是 Expanding**：只想做固定间距时必须显式写 `<property name="sizeType"><enum>QSizePolicy::Policy::Fixed</enum></property>`，否则它会和真正的弹性 spacer 一起瓜分剩余空间，界面看起来「内容整体往下坠」。即使两端都写成 Expanding，`QBoxLayout` 也不保证 1:1 平分，需要居中时在 cpp 里补 `setStretch(0, 1)` / `setStretch(count()-1, 1)`。
+- **图标一律来自 iconfont 导出并进 `Resource.qrc`**：`notice.svg`（提示条喇叭）、`file_doc.svg` / `file_image.svg` / `file_zip.svg`（上传队列按后缀分三档）。不再用 `QFileIconProvider` 的系统图标——Windows 上是彩色拟物风，和项目其它线条图标放一起很突兀。新增图标记得同时跑 `out/_rescheck/check_resources.py`，qrc / 源码引用 / 磁盘三方必须一致。
 - **测试 DAO**：显式传 `QSQLITE :memory:` 连接，默认实参 `getConnection()` 不会被求值，不会连远程 MySQL。`DeptService` 的所有方法同样接受显式 `con`。SQLite 也认反引号，角色 DAO 的 SQL 可以直接在内存库里跑通。
 - **改 `.h` 会触发全量重编**（`OBJECT_DEPENDS`），尽量别往窗口类头文件里加私有成员；能从 `ui` 取的指针就别存成员。
 - **内存所有权三条硬边界**（改代码前先对号入座）：

@@ -25,5 +25,11 @@
         <file>Resources/inverted_order_clik.svg</file>
         <file>Resources/check.svg</file>
         <file>Resources/assign_roles.svg</file>
+        <file>Resources/upload_files.svg</file>
+        <file>Resources/upload_files_.svg</file>
+        <file>Resources/notice.svg</file>
+        <file>Resources/file_doc.svg</file>
+        <file>Resources/file_image.svg</file>
+        <file>Resources/file_zip.svg</file>
     </qresource>
 </RCC>

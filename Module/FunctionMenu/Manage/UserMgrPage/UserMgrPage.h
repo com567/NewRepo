@@ -13,6 +13,7 @@
 #include <memory>
 
 class UserAddDlg;
+class UploadFiles;
 class MsgBox;
 class PagingDevice;
 struct User;
@@ -38,6 +39,8 @@ public slots:
     void on_inverted_order_clicked();
     void on_delete_batch_clicked();
     void on_Confirm_clicked();
+    // 工具栏的「上传文件」入口（objectName = upload_files）
+    void on_upload_files_clicked();
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -52,6 +55,8 @@ private:
     QPointer<MsgBox> m_batchDeleteMsgBox{};
     // 新增 / 修改共用同一个弹窗实例，按 setUser(nullptr / 用户) 切态
     QPointer<UserAddDlg> m_addDlg{};
+    // 上传文件弹窗：同样挂在 Coating 上，析构时先 dismiss 再 delete
+    QPointer<UploadFiles> m_uploadDlg{};
 
     bool m_descending{false};
     bool m_batchSelectMode{false};

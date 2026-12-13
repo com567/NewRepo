@@ -237,6 +237,25 @@ background-color: rgb(255, 223, 217);
           </spacer>
          </item>
          <item>
+          <widget class="QPushButton" name="upload_files">
+           <property name="styleSheet">
+            <string notr="true">#upload_files{
+image: url(:/Resources/upload_files_.svg);
+border:none; 
+padding:0px;
+}
+#upload_files:hover{
+image: url(:/Resources/upload_files.svg);
+border:none; 
+padding:0px;
+}</string>
+           </property>
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QPushButton" name="inverted_order">
            <property name="styleSheet">
             <string notr="true">#inverted_order{
@@ -349,7 +368,7 @@ border:noce;
   </customwidget>
  </customwidgets>
  <resources>
-  <include location="../../../Resource.qrc"/>
+  <include location="../../../../Resource.qrc"/>
  </resources>
  <connections/>
 </ui>
