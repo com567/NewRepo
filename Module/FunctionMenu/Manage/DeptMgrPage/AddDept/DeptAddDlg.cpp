@@ -31,6 +31,11 @@ void DeptAddDlg::clearFields()
 {
 	ui->DeptName->clear();
 	ui->show_index->setValue(1);
+	// 新增态随后由 refreshLevelHint() 按同级最大序号重算并锁成只读；
+	// 修改态保持可编辑，让管理员能手工调整既有部门的顺序
+	ui->show_index->setReadOnly(false);
+	ui->show_index->setButtonSymbols(QAbstractSpinBox::UpDownArrows);
+	ui->show_index->setToolTip(QString());
 	ui->leader->clear();
 	ui->phone->clear();
 	ui->email->clear();
@@ -38,6 +43,15 @@ void DeptAddDlg::clearFields()
 	ui->ActiveYes->setChecked(true);
 	ui->ActiveNo->setChecked(false);
 	ui->PreviousDept->setEnabled(true);
+}
+
+void DeptAddDlg::setMaxOrderNums(const QHash<quint32, quint16>& maxOrderNums)
+{
+	m_maxOrderNums = maxOrderNums;
+	// 数据晚于 setDepts/setCreateUnder 到达时补刷一次，保证显示的顺序是对的
+	if (isCreate()) {
+		refreshLevelHint();
+	}
 }
 
 void DeptAddDlg::setExistingNames(const QSet<QString>& names)
@@ -141,6 +155,21 @@ void DeptAddDlg::refreshLevelHint()
 	if (isCreate() && ui->remark->text().trimmed().isEmpty()) {
 		ui->remark->setText(defaultRemark);
 	}
+
+	/*
+	 * 显示顺序自动推导：同级（同 parent_id）已有最大序号 + 1。
+	 * 分公司挂在总公司下、部门挂在分公司下，各自独立从 1 起算，
+	 * 所以「第 4 个添加的分公司」就是 4，不需要用户手填。
+	 * 这里只是预览；真正落库的值由 DeptService::insertDept 再算一次。
+	 */
+	if (isCreate()) {
+		const quint32 parentId = parent ? parent->dept_id : 0;
+		ui->show_index->setValue(
+			DeptService::nextOrderNum(m_maxOrderNums.value(parentId, 0)));
+		ui->show_index->setReadOnly(true);
+		ui->show_index->setButtonSymbols(QAbstractSpinBox::NoButtons);
+		ui->show_index->setToolTip(QStringLiteral("按同级部门的添加顺序自动编号，不可手动修改"));
+	}
 }
 
 void DeptAddDlg::on_define_clicked()
@@ -168,6 +197,8 @@ void DeptAddDlg::on_define_clicked()
 
 	auto dept = create ? std::make_shared<Dept>() : std::make_shared<Dept>(*m_editDept);
 	dept->dept_name = name;
+	// 新增态这个值只是占位：DeptService::insertDept 会按同级最大序号重新推导，
+	// 权威值不来自界面；修改态才真正采用用户手填的顺序
 	dept->order_num = static_cast<quint16>(ui->show_index->value());
 	dept->leader = ui->leader->text().trimmed();
 	dept->phone = ui->phone->text().trimmed();

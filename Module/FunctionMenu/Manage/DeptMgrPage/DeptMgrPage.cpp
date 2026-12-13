@@ -387,9 +387,9 @@ void DeptMgrPage::reloadAllDepts()
 {
 	m_stateOverlay->setState(ListStateOverlay::State::Loading);
 	const quint64 token = m_querySerial.next();
-	AsyncDb::query<QList<std::shared_ptr<Dept>>>(this,
-		[]() { return DeptService::instance()->GetDeptTree(); },
-		[this, token](const AsyncQueryResult<QList<std::shared_ptr<Dept>>>& result) {
+	AsyncDb::query<DeptTreeData>(this,
+		[]() { return DeptService::instance()->GetDeptTreeWithOrders(); },
+		[this, token](const AsyncQueryResult<DeptTreeData>& result) {
 			if (!m_querySerial.isCurrent(token)) {
 				return;
 			}
@@ -399,7 +399,8 @@ void DeptMgrPage::reloadAllDepts()
 					NotifyTipBox::IconType::Error, QStringLiteral("加载部门失败"));
 				return;
 			}
-			m_allDepts = result.value;
+			m_allDepts = result.value.roots;
+			m_maxOrderNums = result.value.maxOrderNums;
 			on_searchBtn_clicked();
 		});
 }
@@ -477,6 +478,8 @@ void DeptMgrPage::openAddDlg(const std::shared_ptr<Dept>& parent)
 		connect(m_addDlg.data(), &DeptAddDlg::sig_saved,
 			this, &DeptMgrPage::on_Renovate_clicked);
 	}
+	// 先把各父节点的最大显示顺序喂给弹窗，它才能在切换上级时即时显示「排第几」
+	m_addDlg->setMaxOrderNums(m_maxOrderNums);
 	if (parent) {
 		m_addDlg->setCreateUnder(parent);
 	}

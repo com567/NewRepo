@@ -60,6 +60,12 @@ QString DeptService::levelName(quint32 deptId)
 	}
 }
 
+quint16 DeptService::nextOrderNum(quint16 currentMax)
+{
+	constexpr quint16 kMax = std::numeric_limits<quint16>::max();
+	return currentMax >= kMax ? kMax : static_cast<quint16>(currentMax + 1);
+}
+
 QList<std::shared_ptr<Dept>> DeptService::GetAllDepts(const QSqlDatabase& con)
 {
 	return DeptDao::instance()->GetAllDepts(con);
@@ -89,6 +95,14 @@ QList<std::shared_ptr<Dept>> DeptService::GetDeptTree(const QSqlDatabase& con)
 		}
 	}
 	return roots;
+}
+
+DeptTreeData DeptService::GetDeptTreeWithOrders(const QSqlDatabase& con)
+{
+	DeptTreeData data;
+	data.roots = GetDeptTree(con);
+	data.maxOrderNums = DeptDao::instance()->GetMaxOrderNums(con);
+	return data;
 }
 
 std::shared_ptr<Dept> DeptService::GetDeptById(quint32 id, const QSqlDatabase& con)
@@ -132,6 +146,24 @@ bool DeptService::insertDept(const std::shared_ptr<Dept>& dept, const QSqlDataba
 
 	dept->create_by = currentUserName();
 	dept->dept_name = dept->dept_name.trimmed();
+
+	/*
+	 * 显示顺序一律由服务端推导，忽略调用方传进来的值：
+	 *   分公司/部门 = 同级（同 parent_id）已用的最大 order_num + 1；
+	 *   总公司固定 1。
+	 * MaxOrderNum 不过滤 is_deleted，所以删掉中间某个部门后新增仍排末尾，
+	 * 不会去补它腾出来的号——和主键不复用是同一套口径。
+	 */
+	if (dept->parent_id == 0) {
+		dept->order_num = 1;
+	}
+	else {
+		const quint16 maxOrder = dao->MaxOrderNum(dept->parent_id, con);
+		if (maxOrder >= std::numeric_limits<quint16>::max()) {
+			return false;   // 同级显示顺序用尽（65535 已经是上限）
+		}
+		dept->order_num = nextOrderNum(maxOrder);
+	}
 
 	if (dept->parent_id == 0) {
 		dept->dept_id = 1;

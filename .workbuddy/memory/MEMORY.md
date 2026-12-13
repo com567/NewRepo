@@ -40,7 +40,7 @@
 - 删除 = 伪删除（`state=0`），行不删 → 主键不复用。
 - **树形删除只允许叶子，超管也不行**：页面用未过滤全量树先拦（页面节点是浅拷贝，children 可能被裁空），Service/`hasChildren` 查库兜底；批量是整批拒绝不是跳过。树勾选走首列原生 `CheckStateRole` + `TreeCheckDelegate.h`，只给叶子 `ItemIsUserCheckable`。
 - Dao 都收显式 `const QSqlDatabase& con`（可 `QSQLITE :memory:` 测）。`role` 是 MySQL 关键字，`RoleDao` 手写参数化 SQL。跨表事务必须同一 con。
-- 部门：三级 ID `1 / [2,50] / [51,max]`，四级不入库，`ancestors` 由 Service 维护，修改态锁上级下拉。角色：`role_user` + `user.remark` 双表，一个用户只能一个角色；admin/teacher 禁止删/停用/改名。
+- 部门：三级 ID `1 / [2,50] / [51,max]`，四级不入库，`ancestors` 由 Service 维护，修改态锁上级下拉。**显示顺序 `order_num` 不由用户填**：`insertDept` 按同级已有最大 +1 推导（`MaxOrderNum` 不过滤 `is_deleted`，删过也不复用号），弹窗只做只读预览（首屏 `GetDeptTreeWithOrders` 带回 `m_maxOrderNums`，切上级查表即算，不查库）。角色：`role_user` + `user.remark` 双表，一个用户只能一个角色；admin/teacher 禁止删/停用/改名。
 - 两套用户新增不能混用：登录 `register_user`（随机 12 位账号）vs 管理端 `insertUser`。敏感词 `SensitiveWords.hpp`，写入口 `register_user/insertUser/updateUser/modify_nickName`。
 
 ## 已知遗留

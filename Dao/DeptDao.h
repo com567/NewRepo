@@ -3,6 +3,7 @@
 #include "Common/Base/Singleton.hpp"
 #include "SqlConnection.hpp"
 #include "Domain/Entity/Dept.hpp"
+#include <QHash>
 #include <QList>
 #include <QSqlDatabase>
 
@@ -22,6 +23,16 @@ public:
 
 	// 在 [lo, hi] 段内找第一个空闲 ID；段满抛异常，由调用方回滚事务
 	quint32 NextFreeId(quint32 lo, quint32 hi, const QSqlDatabase& con = getConnection());
+
+	/*
+	 * 同级已用的最大显示顺序（order_num）。**不过滤 is_deleted**：
+	 * 显示顺序按「第几个添加」累计，删掉的部门仍然占着它的号，
+	 * 新增一律排到末尾，不会因为中间删过一个就复用它的位置。
+	 * 没有同级部门时返回 0，调用方 +1 即从 1 开始。
+	 */
+	quint16 MaxOrderNum(quint32 parentId, const QSqlDatabase& con = getConnection());
+	// 一次拿到所有父节点各自的 MaxOrderNum，供页面加载时随全量树一起取（一条 SQL）
+	QHash<quint32, quint16> GetMaxOrderNums(const QSqlDatabase& con = getConnection());
 
 	bool insertDept(const std::shared_ptr<Dept>& dept, const QSqlDatabase& con = getConnection());
 	// 同一事务里算 ID 并插入，成功后 dept_id 回填；避免并发重号

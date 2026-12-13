@@ -307,7 +307,7 @@ HdyStudentManager/
 | `PayDlg` | `QWidget` | `.../Replenishing/PayDlg.*` | 支付方式 → 二维码 → 成功三页模拟支付；`hideEvent` 发 `finished()` |
 | `RoleMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/RoleMgrPage/RoleMgrPage.*` | 角色列表：分页 / 组合查询 / 排序 / 批量停用 / 增删改入口；布局与委托复用 `UserMgrPage` |
 | `RoleAddDlg` | `QWidget` | `.../Manage/RoleMgrPage/AddRole/RoleAddDlg.*` | 角色新增 / 修改**共用**表单：`setRole(nullptr / 角色)` 切态；内置超管角色的名称/标识/状态置只读；按态走 `insertRole` / `updateRole`，发 `sig_saved()` |
-| `DeptMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/DeptMgrPage/DeptMgrPage.*` | 三级部门树（总公司 ID 1 / 分公司 2-50 / 大型部门 51+）：全量树常驻内存，搜索筛选纯内存；行内新增下级/修改/删除 + 批量删除，删除是伪删除且**只允许叶子节点**（有下级一律拒绝） |
+| `DeptMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/DeptMgrPage/DeptMgrPage.*` | 三级部门树（总公司 ID 1 / 分公司 2-50 / 大型部门 51+）：全量树常驻内存，搜索筛选纯内存；行内新增下级/修改/删除 + 批量删除，删除是伪删除且**只允许叶子节点**（有下级一律拒绝）；新增弹窗的「显示顺序」自动编号并锁成只读 |
 | `DeptAddDlg` | `QWidget` | `.../Manage/DeptMgrPage/AddDept/DeptAddDlg.*` | 部门新增 / 修改**共用**表单：`setDepts(树)` / `setCreateUnder(父)` 新增、`setEditDept(部门)` 修改（上级锁定）；按态走 `insertDept` / `updateDept`，发 `sig_saved()` |
 | `CheckBoxDelegate` | `QStyledItemDelegate` | `UserMgrPage.cpp`、`RoleMgrPage.cpp` 各自**局部类** | 批量选择独立列（75px）的居中复选框，用 `kCheckRole / kIdRole` 自定义 role。cpp 内类无法跨 TU 复用，两个页面各有一份 |
 | `TreeCheckDelegate` | `QStyledItemDelegate` | `Common/Delegate/TreeCheckDelegate.h`（header-only） | 树形表格（菜单 / 部门）的批量勾选：复选框交给 Qt 按 `CheckStateRole` 原生绘制，位置跟着缩进走；只把点击热区扩大到整格，且只对带 `ItemIsUserCheckable` 的行响应（页面只给叶子节点加这个标记） |
@@ -325,7 +325,7 @@ HdyStudentManager/
 | --- | --- | --- | --- |
 | `UserService` | `Singleton<UserService>` | `Service/UserService.*` | 用户查询/分页（超管不限条数，普通用户 500）/登录页注册/管理端新增/改密/个人资料修改/注销/停用/编辑；校验、敏感词约束与权限兜底 |
 | `MenuService` | `Singleton<MenuService>` | `Service/MenuService.*` | 菜单树组装、`Menu → RouterVo` 转换、增删改校验；删除（单条 / 批量 `DeleteMenus`）只允许叶子，先查库有无子菜单 |
-| `DeptService` | `Singleton<DeptService>` | `Service/DeptService.*` | 部门树组装、三级 ID 段分配（`1 / [2,50] / [51,max]`）、`ancestors` 维护、单层父节点校验、叶子节点伪删除（`deleteDept` / 批量 `deleteDepts`，有下级整批拒绝）；所有方法可传显式 `QSqlDatabase` 便于 SQLite 测试 |
+| `DeptService` | `Singleton<DeptService>` | `Service/DeptService.*` | 部门树组装、三级 ID 段分配（`1 / [2,50] / [51,max]`）、`ancestors` 维护、显示顺序 `order_num` 自动推导（同级最大 +1，含已伪删除行）、单层父节点校验、叶子节点伪删除（`deleteDept` / 批量 `deleteDepts`，有下级整批拒绝）；所有方法可传显式 `QSqlDatabase` 便于 SQLite 测试 |
 | `RoleService` | `Singleton<RoleService>` | `Service/RoleService.*` | 角色查询/分页（超管不限条数，普通用户 500）/新增/修改/停用；唯一性校验、内置超管角色保护、写操作超管兜底 |
 | `UserDao` | `Singleton<UserDao>` | `Dao/UserDao.*` | 用户表全部 SQL |
 | `MenuDao` | `Singleton<MenuDao>` | `Dao/MenuDao.*` | 菜单表全部 SQL、`NextFreeId` 分配 ID、`hasChildren()` 数据库口径的「有没有子菜单」（删除前的硬校验） |
@@ -655,6 +655,7 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 - **新增角色 = 两表一事务**：勾选的菜单 ID 先填进 `Role::menu_ids`（非数据库字段），`RoleService::insertRole()` 按 `role_key` + `perms` 过滤后交给 `RoleMenuDao::insertRoleWithMenus()`，后者在同一个 `QSqlDatabase` 事务内先 `RoleDao::insert_role()` 回填自增 id，再批量 `INSERT role_menu (role_id, menu_id)`；任一步失败 `rollback()`。修改态的授权覆盖写走 `RoleMenuDao::replacePairs()`，同样自带事务。Dao 方法都接受显式 `con`，整条链路不能中途重新 `getConnection()`，否则事务会断在不同连接上。
 - **系统角色保护**：`超级管理员 / admin` 与 `教职员工 / teacher` 不允许删除、停用，也不允许改名称与权限标识，否则用户表 `remark` 或 `role_user` 会失去对应角色、整套权限判定悬空。teacher 角色由超管在角色管理里新增，新增后即受同样保护。保护在 `RoleService` 业务层，UI 只是把控件置灰。分配角色时也禁止取消当前登录超管自己的 admin，避免把所有超管踢出去后系统无人可管。
 - **部门三级 ID 规则**：`dept` 表一级固定 ID `1`（总公司）、二级 `[2,50]`（分公司）、三级 `[51, UINT32_MAX]`（大型部门）；三级以下由分公司自行管理，不入库。`DeptService::idSegmentForParent()` 收口段位，`DeptDao::insertDeptWithId()` 在同一事务里找空洞并插入。删除是伪删除，但**只允许删叶子节点**：`deleteDept` / `deleteDepts` 先整批校验，任一所选节点还有下级就整批拒绝（超管也不例外），不做级联删子树——级联是个不可撤销的大动作，一旦点错整棵树就没了。伪删除行仍占主键，ID **不复用**。修改态锁住上级下拉，避免级联重写 `ancestors`。
+- **显示顺序（`order_num`）自动推导**：新增时不允许外部指定，`DeptService::insertDept()` 按「同级（同 `parent_id`）已有最大 `order_num` + 1」算出来，同级没有部门则从 1 开始；总公司固定 1。`DeptDao::MaxOrderNum()` **不过滤 `is_deleted`**，所以删掉中间某个部门后新增仍排末尾，不会去补它腾出来的号——和主键不复用是同一套口径。新增弹窗里的「显示顺序」框是**只读预览**：`DeptMgrPage` 首屏那次 `GetDeptTreeWithOrders()` 已经把每个父节点的最大序号一起取回（`m_maxOrderNums`），切换上级时本地查表算出「这条会排第几」，不额外发 query；真正落库的值仍由 Service 再算一次（界面传来的值一律被覆盖）。修改态保留可编辑，管理员可以手工调整既有部门的顺序。
 - **测试 DAO**：显式传 `QSQLITE :memory:` 连接，默认实参 `getConnection()` 不会被求值，不会连远程 MySQL。`DeptService` 的所有方法同样接受显式 `con`。SQLite 也认反引号，角色 DAO 的 SQL 可以直接在内存库里跑通。
 - **改 `.h` 会触发全量重编**（`OBJECT_DEPENDS`），尽量别往窗口类头文件里加私有成员；能从 `ui` 取的指针就别存成员。
 - **内存所有权三条硬边界**（改代码前先对号入座）：

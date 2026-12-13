@@ -3,6 +3,7 @@
 #include "ui_DeptMgrPage.h"
 #include "Common/Utils/AsyncDbTask.hpp"
 #include "Common/Widgets/ListStateOverlay/ListStateOverlay.h"
+#include <QHash>
 #include <QList>
 #include <QPointer>
 #include <QSet>
@@ -45,6 +46,9 @@ private:
 	ListStateOverlay* m_stateOverlay{};
 	// 全量部门树常驻内存：搜索/筛选/查重/下拉都在这里做，只有进页面和增删改后才查库
 	QList<std::shared_ptr<Dept>> m_allDepts;
+	// 每个父节点各自的「同级最大显示顺序」，随全量树一起取；
+	// 新增弹窗靠它在打开瞬间显示「这条会排第几」，不额外查库
+	QHash<quint32, quint16> m_maxOrderNums;
 	AsyncDb::Serial m_querySerial;
 	QTimer m_searchTimer;
 	QPointer<DeptAddDlg> m_addDlg{};

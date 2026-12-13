@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_DeptAddDlg.h"
+#include <QHash>
 #include <QSet>
 #include <QWidget>
 #include <memory>
@@ -26,6 +27,11 @@ public:
 	~DeptAddDlg();
 
 	void setDepts(const QList<std::shared_ptr<Dept>>& depts);
+	/*
+	 * 各父节点的「同级最大显示顺序」（来自 DeptMgrPage 首屏那次查询）。
+	 * 新增态切上级时靠它即时算出「这条会排第几」，不额外发 query。
+	 */
+	void setMaxOrderNums(const QHash<quint32, quint16>& maxOrderNums);
 	void setCreateUnder(const std::shared_ptr<Dept>& parent);
 	void setEditDept(const std::shared_ptr<Dept>& dept);
 	bool isCreate() const { return !m_editDept; }
@@ -43,6 +49,7 @@ private:
 	std::unique_ptr<Ui::DeptAddDlgClass> ui;
 	std::shared_ptr<Dept> m_editDept{};
 	QSet<QString> m_existingNames;
+	QHash<quint32, quint16> m_maxOrderNums;
 
 	void clearFields();
 	void refreshLevelHint();

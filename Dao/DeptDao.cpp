@@ -96,6 +96,35 @@ quint32 DeptDao::NextFreeId(quint32 lo, quint32 hi, const QSqlDatabase& con)
 	return expected;
 }
 
+quint16 DeptDao::MaxOrderNum(quint32 parentId, const QSqlDatabase& con)
+{
+	QSqlQuery query(con);
+	// 刻意不加 is_deleted = 0：伪删除的行仍占着号，新增排到末尾
+	query.prepare(QStringLiteral("SELECT COALESCE(MAX(order_num), 0) FROM dept WHERE parent_id = ?"));
+	query.addBindValue(parentId);
+	if (!query.exec() || !query.next()) {
+		qDebug() << "DeptDao::MaxOrderNum error:" << query.lastError().text();
+		return 0;
+	}
+	return static_cast<quint16>(query.value(0).toUInt());
+}
+
+QHash<quint32, quint16> DeptDao::GetMaxOrderNums(const QSqlDatabase& con)
+{
+	QHash<quint32, quint16> result;
+	QSqlQuery query(con);
+	if (!query.exec(QStringLiteral(
+		"SELECT parent_id, MAX(order_num) FROM dept GROUP BY parent_id"))) {
+		qDebug() << "DeptDao::GetMaxOrderNums error:" << query.lastError().text();
+		return result;
+	}
+	while (query.next()) {
+		result.insert(query.value(0).toUInt(),
+			static_cast<quint16>(query.value(1).toUInt()));
+	}
+	return result;
+}
+
 bool DeptDao::insertDept(const std::shared_ptr<Dept>& dept, const QSqlDatabase& con)
 {
 	if (!dept) {
