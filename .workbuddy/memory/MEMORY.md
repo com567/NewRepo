@@ -40,6 +40,8 @@
 - 菜单按角色过滤：`MenuDao::GetMenuListByUserId`（common 按 `perms` 放行非 admin 菜单，perms=admin 子树仅 admin/teacher 可见）。teacher 只读，写操作 `isSuperAdmin()` 兜底。
 - **用户 ↔ 角色两表一个事实，必须同事务成对写**：`user.remark` 存角色名（写权限唯一依据，普通用户 NULL）、`role_user` 存 `role_id`（归属，菜单兜底认 admin/teacher）。五条路径全覆盖：新增/修改用户、自助注册、角色分配、删角色。角色名 → `role_id` 一律 `RoleDao::search_by_name()` 回表查，**禁止写死 1/2/3**。`insert_user` 用 `SqlInsertBuilder::lastInsertId()` 回填 `user->id`，否则同事务绑不了角色。
 - 用户弹窗角色下拉 = 三档内置（普通用户/超级管理员/教职员工），`itemData` 存角色名（普通用户空串），保存读 `currentData()` 不按下标；编辑到自定义角色的用户追加一项原样保留，避免静默降级。
+- **超管写操作先过身份验证**（`Common/Widgets/Authentication`）：一次登录验一次，`ContextHolder::setSelf/clearSelf` 里 `resetSession()` 清零，状态只在内存（不落盘/不进 Redis）。两个入口：`confirmSuperAdminWrite(Async)` 内部已接「权限 → 验证 → 警告框 → 写库」；页面自己弹 MsgBox 再 `AsyncDb::run` 的，把 `AsyncDb::run` 换成 `Authentication::runVerifiedWrite(action, this, job, done)`（参数顺序一致）。**新写操作别直接 `AsyncDb::run`**。密码比对先看内存 `getSelf()->password`，对不上回 `UserDao::searchUser_name` 核并纠正内存（不能走 Service，带 12 位约束）。取消/×/Esc 零副作用。个人中心与注销不走这道闸门。
+- **Coating 遮罩必须盖整窗**：`popup()` 把遮罩挂到 `setViewPort` 那个页面的**顶层窗口**（页面只占内容区，导航栏/顶栏在外，挂页面上点导航就能切页并把遮罩连弹窗一起藏掉）。显示期间在 `qApp` 挂 FocusIn 过滤器锁焦点（Tab 是窗口级焦点链），`hide` 时 `removeEventFilter`。`setEscapeCloses(false)` 禁 Esc 收遮罩（验证框用，`releasePopup` 复位 true）。支持叠放：新弹窗追加进 `m_popups` 并 raise，上层 hide 回退到列表里**还可见**的下层，全没了才收遮罩。
 
 ## 异步数据库（唯一入口）
 - **铁律：能在内存查到的绝不查库**。搜索/过滤/查重/下拉一律基于内存全量（`m_allMenus`/`m_allDepts`/`m_pageCache`），只有首次加载与写后刷新才查。

@@ -4,6 +4,7 @@
 #include <QIcon>
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
+#include "Common/Widgets/Authentication/Authentication.h"
 #include "AddUser/UserAddDlg.h"
 #include "Common/Utils/Coating.h"
 #include "Common/Widgets/UploadFiles/UploadFiles.h"
@@ -186,7 +187,10 @@ UserMgrPage::UserMgrPage(QWidget* parent)
 					return;
 				}
 				const qint32 userId = user->id;
-				AsyncDb::run(this,
+				// 超管写库前先验身；本次登录已验证过就直接执行
+				Authentication::runVerifiedWrite(
+					QStringLiteral("删除用户「%1」").arg(user->nickName.isEmpty() ? user->userName : user->nickName),
+					this,
 					[userId]() -> AsyncWriteResult {
 						return UserService::instance()->delete_user_by_id(userId)
 							? AsyncWriteResult{ true, QStringLiteral("删除成功") }
@@ -657,7 +661,8 @@ void UserMgrPage::on_Confirm_clicked()
 		box->deleteLater();
 		setBatchSelectMode(false);
 
-		AsyncDb::run(this,
+		Authentication::runVerifiedWrite(
+			QStringLiteral("批量删除 %1 个用户").arg(selectedIds.size()), this,
 			[selectedIds]() -> AsyncWriteResult {
 				int deletedCount = 0;
 				for (const qint32 id : selectedIds) {

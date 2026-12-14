@@ -3,6 +3,7 @@
 #include "Common/Delegate/ButtonDelegate.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Widgets/MsgBox/MsgBox.h"
+#include "Common/Widgets/Authentication/Authentication.h"
 #include "Common/Utils/Coating.h"
 #include "Domain/Entity/Dept.hpp"
 #include "Service/DeptService.h"
@@ -255,7 +256,9 @@ DeptMgrPage::DeptMgrPage(QWidget* parent)
 					if (!ContextHolder::isSuperAdmin()) {
 						return;
 					}
-					AsyncDb::run(this,
+					// 超管写库前先验身；本次登录已验证过就直接执行
+					Authentication::runVerifiedWrite(
+						QStringLiteral("删除部门「%1」").arg(dept->dept_name), this,
 						[dept]() -> AsyncWriteResult {
 							QString message;
 							const bool ok = DeptService::instance()->deleteDepts({ dept->dept_id }, &message);
@@ -646,7 +649,8 @@ void DeptMgrPage::confirmBatchDelete()
 		box->deleteLater();
 		setBatchSelectMode(false);
 
-		AsyncDb::run(this,
+		Authentication::runVerifiedWrite(
+			QStringLiteral("批量删除 %1 个部门").arg(ids.size()), this,
 			[ids]() -> AsyncWriteResult {
 				QString message;
 				const bool ok = DeptService::instance()->deleteDepts(ids, &message);

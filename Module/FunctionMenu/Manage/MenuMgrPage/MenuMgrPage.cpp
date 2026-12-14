@@ -3,6 +3,7 @@
 #include "Common/Delegate/TreeCheckDelegate.h"
 #include <QIcon>
 #include "Common/Widgets/MsgBox/MsgBox.h"
+#include "Common/Widgets/Authentication/Authentication.h"
 #include "Common/Notify/NotifyTipManager.h"
 #include "Common/Utils/Coating.h"
 #include "ContextHolder.h"
@@ -148,7 +149,9 @@ MenuMgrPage::MenuMgrPage(QWidget* parent)
 			connect(box, &MsgBox::Ok_clicked, this, [this, menu] {
 				// 内部回调静默拒绝，业务层 MenuService 还会再兜一道
 				if (!ContextHolder::isSuperAdmin() || !menu) return;
-				AsyncDb::run(this,
+				// 超管写库前先验身；本次登录已验证过就直接执行
+				Authentication::runVerifiedWrite(
+					QStringLiteral("删除菜单「%1」").arg(menu->function_name), this,
 					[menu]() -> AsyncWriteResult {
 						return MenuService::instance()->DeleteMenu(menu)
 							? AsyncWriteResult{ true, QStringLiteral("删除成功") }
@@ -645,7 +648,8 @@ void MenuMgrPage::confirmBatchDelete()
 		box->deleteLater();
 		setBatchSelectMode(false);
 
-		AsyncDb::run(this,
+		Authentication::runVerifiedWrite(
+			QStringLiteral("批量删除 %1 个菜单").arg(ids.size()), this,
 			[ids]() -> AsyncWriteResult {
 				QString message;
 				const bool ok = MenuService::instance()->DeleteMenus(ids, &message);

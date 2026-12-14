@@ -31,5 +31,6 @@
         <file>Resources/file_doc.svg</file>
         <file>Resources/file_image.svg</file>
         <file>Resources/file_zip.svg</file>
+        <file>Resources/lock.svg</file>
     </qresource>
 </RCC>

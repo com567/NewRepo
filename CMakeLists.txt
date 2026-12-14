@@ -132,6 +132,9 @@ set(PROJECT_SOURCES
 	Common/Widgets/UploadFiles/UploadFiles.ui
 	Common/Widgets/UploadFiles/UploadFileItem.h
 	Common/Widgets/UploadFiles/UploadFileItem.cpp
+	Common/Widgets/Authentication/Authentication.h
+	Common/Widgets/Authentication/Authentication.cpp
+	Common/Widgets/Authentication/Authentication.ui
 
 
 

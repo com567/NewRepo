@@ -229,6 +229,7 @@ HdyStudentManager/
 │       ├── Breadcrumb/         # BreadcrumbBar：路径面包屑
 │       ├── AvatarChoose/       # AvatarChoose(窗口) + AvatarChooseBox(裁剪画板)
 │       ├── PagingDevice/       # 分页条
+│       ├── Authentication/     # 超管写操作的密码验证弹窗 + 会话级验证状态
 │       └── FloatingLayout/     # 流式布局（未加入 CMake，未使用）
 │
 ├── Domain/                     # ⑥ 领域模型（全是 struct，header-only）
@@ -316,7 +317,8 @@ HdyStudentManager/
 
 | 类 | 基类 | 文件 | 职责 |
 | --- | --- | --- | --- |
-| `ContextHolder` | `Singleton<ContextHolder>` | `ContextHolder.*` | 唯一状态 `shared_ptr<User> m_user`；统一提供 `superAdminRole / isSuperAdminRole / isLoggedIn / isSuperAdmin / isSelf / selfId / requireSuperAdmin / confirmSuperAdminWrite / confirmSuperAdminWriteAsync`，`getSelf()` 仅在读写具体字段时用。`confirmSuperAdminWriteAsync(action, context, onAccepted, job, done)` 用 `MsgBox::Warning` 做统一警告确认：点确定立即 `onAccepted`（关原弹窗），`job` 丢线程池写库，`done` 回 GUI 线程弹结果；取消不执行 |
+| `ContextHolder` | `Singleton<ContextHolder>` | `ContextHolder.*` | 唯一状态 `shared_ptr<User> m_user`；统一提供 `superAdminRole / isSuperAdminRole / isLoggedIn / isSuperAdmin / isSelf / selfId / requireSuperAdmin / confirmSuperAdminWrite / confirmSuperAdminWriteAsync`，`getSelf()` 仅在读写具体字段时用。`confirmSuperAdminWriteAsync(action, context, onAccepted, job, done)` 先过 `Authentication::requireVerify`（本次登录没验过就弹密码框），再弹 `MsgBox::Warning` 警告确认：点确定立即 `onAccepted`（关原弹窗），`job` 丢线程池写库，`done` 回 GUI 线程弹结果；取消不执行。`setSelf()` / `clearSelf()` 会重置验证状态 |
+| `Authentication` | `QWidget`（`Singleton` 风格复用单实例） | `Common/Widgets/Authentication/` | 超管写操作的身份验证弹窗 + 「一次登录验一次」的会话状态（只在内存，不落盘、不进 Redis）。静态闸门 `requireVerify(action, context, onPassed)`：已验证同步放行返回 `true`，未验证弹框返回 `false`、验证通过后回调；`runVerifiedWrite(...)` 是给「自弹 MsgBox 再 `AsyncDb::run`」的页面的包装版，签名与 `AsyncDb::run` 一致。密码比对与登录页同口径（明文），内存值对不上时回 `UserDao` 核一次并纠正内存 |
 | `AsyncDbTask.hpp` | header-only 工具 | `Common/Utils/AsyncDbTask.hpp` | 全项目所有数据库操作的唯一异步入口：`AsyncDb::run`（写）、`AsyncDb::query<T>`（读）、`AsyncDb::Serial`（请求代次）。job 在 `QThreadPool` 跑，结果用 `Qt::QueuedConnection` 投回 context 所在线程；异常统一转结果，context 析构自动丢弃回调 |
 
 ### 5.3 服务层与数据访问层
@@ -361,7 +363,7 @@ HdyStudentManager/
 | `Config` | — | `Config/` | `QSettings` 封装；`instance()` **每次返回新的 `unique_ptr<Config>`**，不是单例 |
 | `UserConstant` | struct | `Constants/` | `TYPE_DIR/TYPE_BUTTON/TYPE_MENU`、ID 段位常量 |
 | `StringUtils` / `Utils` / `CaptchaMaker` | — | `Utils/` | 字符串校验 / 编译期哈希与阴影 / 验证码生成 |
-| `Coating` | `QWidget` + `Singleton<Coating>` | `Utils/` | 半透明遮罩 + 弹窗宿主；`setViewPort()` / `popup()`，ESC 关闭 |
+| `Coating` | `QWidget` + `Singleton<Coating>` | `Utils/` | 半透明遮罩 + 弹窗宿主；`setViewPort()` / `popup()` / `dismiss()` / `currentPopup()`。遮罩挂在**视口的顶层窗口**上（不是页面本身），否则点左侧导航栏切页就能把它连弹窗一起藏掉；支持弹窗叠放（验证框盖在新增弹窗之上，收起后回退到下层还可见的那个）；显示期间挂应用级事件过滤器拦截焦点外逃；`setEscapeCloses(false)` 可禁止 Esc 收遮罩（身份验证用） |
 | `NavTreeDelegate` | `QStyledItemDelegate` | `Delegate/` | 导航树自绘（**未挂载**） |
 | `MappingDelegate` | `QStyledItemDelegate` | `Delegate/` | `addMapping()`，把状态值画成圆角胶囊 |
 | `ButtonDelegate` | `QStyledItemDelegate` | `Delegate/` | 操作列按钮组：一个单元格 = 一个盒子，加几个按钮都行（1/2/3…），列宽按按钮数均分，图标居中留 2.5px 边距，文字作 tooltip；`signal clicked(const QModelIndex&, int)` |
@@ -556,7 +558,9 @@ RoleMgrPage 构造 → 复用 UserMgrPage 的四段式布局 + CheckBoxDelegate
 ```
 新增：on_Add_clicked → requireSuperAdmin → UserAddDlg::setUser(nullptr)（昵称/密码必填，账号行隐藏）
 修改：操作列「修改」→ requireSuperAdmin → UserAddDlg::setUser(用户)（账号只读、密码禁用）
- → 字段校验通过 → confirmSuperAdminWriteAsync → MsgBox::Warning 警告确认，取消不写库
+ → 字段校验通过 → confirmSuperAdminWriteAsync
+   ├─ Authentication::requireVerify  ← 本次登录第一次写操作才弹，输登录密码，取消则什么都不做
+   └─ MsgBox::Warning 警告确认，取消不写库
  → 点确定立即 close() 弹窗；线程池 UserService::insertUser / updateUser
    ← 超管兜底；账号为空则 CaptchaMaker::RandomAccount() 生成 12 位数字并查重重试；
      昵称/手机号唯一 + 格式校验
@@ -658,6 +662,11 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 - **样式分层**：`style.css` **只放全局样式**（`QTreeView` / `QToolTip` / `QMessageBox` / `#define` / `#remove` / 勾选框指示器）；凡是只有某一个界面用的样式——充值金额按钮、上传弹窗整块——**一律写回该界面的 `.ui` 顶层 `styleSheet`**，不往全局表里塞。
 - **改完 `.ui` 要全量重生成**：uic 重新产出 `ui_*.h` 后 ninja 常回 `no work to do`，obj 里还是旧 QSS，界面看不到改动。可靠做法是删掉 `HdyStudentManager_autogen` 与全部 `*.obj` 后再 build（全量 57 步），并核对 `.ui` 数 == `ui_*.h` 数、每个 obj 时间 ≥ 对应 ui 头。
 - **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `"教职员工"` / `admin` / `common` / `teacher` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。三档角色：`common` 普通用户、`admin` 超级管理员（读写全量）、`teacher` 教职员工（**可读全部菜单但无任何写权限**，靠 `role.role_key` 标识，不需要在 `Function_menu.perms` 里加 teacher）。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部非 admin 菜单，**不再依赖 `role_menu` 逐项命中**；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）仅 admin / teacher 可见。`role_user` 用于识别绑定了 admin / teacher 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单，勾选范围统一取 `GetAssignableMenuList(roleKey)`（admin / teacher 全勾，common 只勾 10 项非 admin）；不可查看的项灰色且不可勾选。权限标识与菜单权限字符都改成 `QComboBox`（`Common/Widgets/PermissionCombo.hpp`，data 才是写库值），角色下拉切换会立刻重算整棵树的勾选，旁边 `help.svg` 问号图标悬停提示「common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限」。保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 现有：common 角色 10 项、admin 角色 15 项；teacher 角色由超管在角色管理里新增，勾选全部 15 项后随 `role` 一起在一个事务里落库。**用户新增/修改弹窗的角色下拉就是这三档**（普通用户 / 超级管理员 / 教职员工，对应 `role.role_id` 1/2/3），选中值以角色名写进 `user.remark` 并以角色名回查 `role` 表拿 `role_id` 写 `role_user` —— 两个字段是同一份权限数据的两种表示，必须成对更新（详见「⑤ 管理端新增用户链路」下的说明）。
+- **超管写操作必须过身份验证**（`Common/Widgets/Authentication/`）：超级管理员的任何数据库写操作，在真正写之前必须先输一次登录密码。口径是**一次登录验一次**——第一次写弹框，通过后本次登录内不再问；`ContextHolder::setSelf()` / `clearSelf()` 都会调 `Authentication::resetSession()` 清零，状态只在内存，不落盘、不进 Redis，重启或换账号都要重验。
+    - 两个入口：走 `ContextHolder::confirmSuperAdminWrite(Async)` 的（新增/修改用户·菜单·部门·角色、删除角色、分配角色）内部已经接好「先验身 → 再弹警告框」；页面自己弹了 `MsgBox`、在 `Ok_clicked` 里直接 `AsyncDb::run` 的（单条 / 批量删除用户·菜单·部门），把 `AsyncDb::run` 换成 `Authentication::runVerifiedWrite(action, this, job, done)` 即可，参数顺序完全一致。
+    - 密码比对用内存里的 `ContextHolder::getSelf()->password`（与登录页同口径的明文）；内存对不上时回 `UserDao::searchUser_name()` 核一次并纠正内存 —— 必须直接查 Dao，`UserService::searchUser_name` 带「账号必须 12 位」的登录页约束，不能拿来做校验。
+    - 取消（取消按钮 / 右上角 × / Esc）什么都不执行，回调不会跑；页面在等待期间被销毁（`QPointer` 观测到 context 已空）同样不回调。
+    - 边界：个人中心的头像 / 昵称 / 性别 / 生日 / 手机号、注销账号属于「账号自身流程」（注销本来就要验密码），不经过这道闸门。
 - **新增查重只读内存**：角色页从 `RoleMgrPage::m_pageCache`（翻过的页 + 当前表格行）收 `角色名称 / 权限标识` 集合，菜单页额外保存一份全量菜单树 `MenuMgrPage::m_allMenus`（树形展示无分页器），递归收 `菜单名称` 集合；两个集合分别通过 `RoleAddDlg::setExistingKeys()` / `MenuAddDlg::setExistingNames()` 传给弹窗，在**字段校验后、警告确认前**拦截重复，不为此查数据库。修改态不查重（排除自己）。Service 层原有的唯一性校验保留作绕过界面时的兜底。
 - **搜索/过滤优先走内存**：凡是内存里已有全量数据的（菜单页 `m_allMenus`、角色分配弹窗的源 `m_model`、各页 `m_pageCache`），搜索框 / 筛选下拉 / 查重一律纯内存过滤，不发 query。`MenuMgrPage` 只在进入页面与增删改成功后用 `reloadAllMenus()` 查库刷新全量树；搜索回车和下拉切换调 `on_searchBtn_clicked()` 做内存过滤，复刻 `MenuService::SearchMenu` 的「命中项 + 补祖先」语义（用 `Menu` 浅拷贝承载过滤后的 children，不污染 `m_allMenus`）。`AssignRole` 用 `QSortFilterProxyModel` 过滤视图，隐藏行的勾选状态仍在源 model，差异提交不受影响。
 - **删除用户 = 伪删除**：`UserDao::delete_user_by_id()` 是 `UPDATE ... SET user_state = 0`，整行保留；注销 `unsubscribe_user(id, password, con)` 用一条
@@ -688,7 +697,10 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
   2. **没有 parent 又需要跨函数存活的，用 `QPointer` 观察 + 显式释放**。观察指针（视口、当前弹窗、跨页面缓存）必须是 `QPointer`，因为对方随时可能先死；拥有关系由"创建它的那段代码"在析构时负责。
   3. **纯 C++ 对象与 `Ui::XxxClass`，一律 `make_unique` / `make_shared`**，不留裸 `new`/`delete`。
   - 例外只有两处，且都在注释里写明了原因：`QThreadPool::start(new DbXxxTask(...))`（线程池 `setAutoDelete(true)` 接管，`unique_ptr` 会在 `start()` 返回时立刻析构 → UAF）、`Singleton<T>::instance()`（静态析构顺序不可靠，交给 OS）。
-- **`Coating::popup()` 的弹窗不能直接 `delete`**：`popup()` 会把弹窗 `setParent(this)` 并记进 `m_popWidget`，直接删会让遮罩在视口 resize 时解引用野指针。释放前先 `Coating::instance()->dismiss(x)`，它一次性断开事件过滤器、parent、`m_popWidget` 三条线索。
+- **`Coating::popup()` 的弹窗不能直接 `delete`**：`popup()` 会把弹窗 `setParent(this)` 并记进内部列表，直接删会让遮罩在视口 resize 时解引用野指针。释放前先 `Coating::instance()->dismiss(x)`，它一次性断开事件过滤器、parent、内部记录三条线索。
+- **遮罩必须盖住整窗，不是只盖内容页**：`popup()` 把遮罩挂到 `m_viewPort->window()`（主窗口）并铺满整窗。挂在页面上的话，左侧导航栏和顶栏露在遮罩外面，用户点一下就能切页，新页面 `showEvent` 里的 `setViewPort()` 会把遮罩连弹窗一起隐藏 —— 模态等于没有。
+- **遮罩的模态边界**：鼠标由遮罩物理遮挡；键盘焦点靠显示期间挂在 `qApp` 上的事件过滤器拦截（Tab/Shift+Tab 是窗口级焦点链，会从弹窗跳到被盖住的控件上，拦不住就等于没锁）。拦不住的两类不走 widget 事件链：系统标题栏拖动、应用级 `QShortcut`。
+- **弹窗可以叠放**：`popup()` 会把新弹窗追加进列表并 `raise`，旧弹窗保持可见；上层 `hide()` 时回退到列表里**还可见**的下层弹窗，全都没有才收起遮罩。所以「新增用户里点保存 → 弹身份验证 → 验证通过 → 弹警告确认 → 关掉新增弹窗」这条链能正常收尾，不会出现遮罩卡住或下层弹窗被意外摘掉。
 
 ---
 
