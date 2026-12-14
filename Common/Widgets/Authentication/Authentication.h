@@ -25,8 +25,15 @@ class QShowEvent;
  *   2) Authentication::runVerifiedWrite(...) —— 页面自己弹了 MsgBox 确认框、
  *      在 Ok_clicked 里直接 AsyncDb::run 的写操作，把 AsyncDb::run 换成它即可。
  *
- * 密码校验口径与登录页一致（库里是明文比对）。内存里 ContextHolder 的 password
- * 可能是改密码之前的旧值，所以内存对不上时回库再核一次，核对了顺手纠正内存。
+ * 密码校验口径与登录页一致（库里是明文比对），但**不查数据库**：先比内存里
+ * ContextHolder 的 password，对不上再查 UserService::UserList() 的用户列表缓存
+ * （Redis 命中直接返回，miss 才回源一次并回填），命中后顺手纠正内存。
+ *
+ * 明确不接这道闸门的两类：
+ *   - 个人中心改自己的资料（头像 / 昵称 / 性别 / 生日 / 手机号）；
+ *   - 注销账号（本来就要输密码）。
+ * 它们属账号自身流程，把它们换成 runVerifiedWrite 会让改个昵称都要再输一遍密码，
+ * 体验上是倒退。管理模块里动别人/动系统数据的写操作才归这里管。
  */
 class Authentication : public QWidget
 {

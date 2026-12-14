@@ -13,6 +13,12 @@ namespace Ui { class PersonallnfoPageClass; };
 QT_END_NAMESPACE
 class QCalendarWidget;
 
+/*
+ * 个人中心：改的是「当前登录者自己的资料」，全部走 AsyncDb::run 直写，
+ * **刻意不接 Authentication 的身份验证闸门**（牢大明确要求）——改个头像/昵称
+ * 还要再输一遍登录密码属于体验倒退。注销本来就要输密码，同理不接。
+ * 管理模块里动别人或动系统数据的写操作才归 Authentication 管。
+ */
 class PersonallnfoPage : public QWidget
 {
 	Q_OBJECT

@@ -1,8 +1,8 @@
 #include "Authentication.h"
 #include "Common/Utils/Coating.h"
 #include "ContextHolder.h"
-#include "Dao/UserDao.h"
 #include "Domain/Entity/User.hpp"
+#include "Service/UserService.h"
 #include "ui_Authentication.h"
 
 #include <QApplication>
@@ -170,18 +170,28 @@ bool Authentication::checkPassword(const QString& input)
 	if (!self) {
 		return false;
 	}
+	// 主路径：内存里的密码。登录时由 UserDao 查出来的就是这份，改密码又只在
+	// 登录页（未登录、无 self）发生，所以正常情况下这里永远是准的。
 	if (self->password == input) {
 		return true;
 	}
 
-	/* 改密码流程只写库、不刷新内存里的 ContextHolder，内存里的 password 可能是旧的。
-	 * 内存对不上时回库核一次，核上了顺手把内存纠正过来，后续验证就不用再查了。
-	 * 直接查 Dao：UserService::searchUser_name 带「账号必须 12 位」的登录页约束，
-	 * 不能拿来做校验。 */
-	const auto fresh = UserDao::instance()->searchUser_name(self->userName);
-	if (fresh && fresh->password == input) {
-		self->password = fresh->password;
-		return true;
+	/* 内存对不上时不再直接查库，改查用户列表缓存。
+	 * UserService::UserList() 的口径就是「Redis 命中直接反序列化，miss 才回源一次并回填」，
+	 * 所以缓存有效时这条路径完全不碰 MySQL；缓存里存了 password 字段（见 CacheCodec），
+	 * 足够用来比对。写操作后 invalidateUsers() 已清过命名空间，不会拿到脏密码。
+	 * 不用 UserService::searchUser_name：它带「账号必须 12 位」的登录页约束，
+	 * 拿来做校验会把历史账号判错。 */
+	const auto users = UserService::instance()->UserList();
+	for (const auto& user : users) {
+		if (!user || user->userName != self->userName) {
+			continue;
+		}
+		if (user->password == input) {
+			self->password = user->password;	// 顺手纠正内存，后续验证只查内存
+			return true;
+		}
+		break;
 	}
 	return false;
 }
