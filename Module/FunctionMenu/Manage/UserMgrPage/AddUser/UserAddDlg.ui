@@ -19,12 +19,6 @@
      <property name="styleSheet">
       <string notr="true">#bg {
     background-color: rgb(255, 255, 255);
-}
-#bg QPushButton:hover {
-    background-color: rgb(85, 170, 255);
-}
-#bg QPushButton:pressed {
-    background-color: rgb(0, 0, 127);
 }</string>
      </property>
      <layout class="QVBoxLayout" name="verticalLayout">
@@ -57,7 +51,7 @@
             <number>36</number>
            </property>
            <property name="placeholderText">
-            <string>请输入登录账号</string>
+            <string>系统自动生成</string>
            </property>
           </widget>
          </item>

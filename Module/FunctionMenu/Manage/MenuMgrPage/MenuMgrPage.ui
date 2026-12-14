@@ -14,14 +14,8 @@
    <string>MenuMgrPage</string>
   </property>
   <property name="styleSheet">
-   <string notr="true">#MenuMgrPageClass QPushButton:hover{
-   
-	background-color: rgb(85, 170, 255);
-}
-#MenuMgrPageClass QPushButton:pressed{
-   
-	background-color: rgb(0, 0, 127);
-}</string>
+   <string notr="true">/* 页面级不写 QPushButton 通配 hover：它会让图标按钮悬停整块变蓝。
+   各按钮需要什么反馈，各自 styleSheet 里写。*/</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <property name="spacing">

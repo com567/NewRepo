@@ -37,23 +37,6 @@ QToolTip  {
     color: white;
 }
 
-/*--充值金额按钮：白底黑字淡蓝细边框，悬停/选中变深蓝--*/
-#AmountGrid QPushButton {
-    background-color: rgb(255, 255, 255);
-    color: rgb(0, 0, 0);
-    border: 1px solid rgb(99, 233, 250);
-    border-radius: 6px;
-    font: 16pt "微软雅黑";
-    min-height: 60px;
-}
-
-#AmountGrid QPushButton:hover,
-#AmountGrid QPushButton:checked {
-    background-color: rgb(0, 0, 127);
-    color: rgb(255, 255, 255);
-    border-color: rgb(0, 0, 127);
-}
-
 /*--消息框按钮蓝色主题，保持蓝白风格统一--*/
 QMessageBox QPushButton {
     background-color: rgb(0, 85, 255);
@@ -69,27 +52,22 @@ QMessageBox QPushButton:hover {
     background-color: rgb(0, 0, 127);
 }
 
-/*--弹窗底部「确定 / 取消」按钮：全项目统一。
-    主按钮 objectName 固定为 define，次按钮固定为 remove；
-    新弹窗只要沿用这两个名字就自动拿到样式，不要再往 .ui 里写 styleSheet。--*/
-#define,
-#ConfirmPayBtn,
-#DoneBtn {
+/*--弹窗底部「确定 / 取消」按钮：全项目唯一跨界面复用的按钮规则，所以放全局。
+    主按钮 objectName 固定为 define，次按钮固定为 remove；新弹窗沿用这两个名字即
+    自动生效。**除这两个名字外不要在这里加按钮规则**——某个界面自己用的样式
+    （含 hover）一律写回该界面的 .ui，别污染全局。--*/
+#define {
     background-color: rgb(0, 170, 255);
     color: rgb(255, 255, 255);
 }
 
-#define:hover,
-#ConfirmPayBtn:hover,
-#DoneBtn:hover {
+#define:hover {
     background-color: rgb(0, 85, 255);
     color: rgb(255, 255, 255);
 }
 
 /*--取消类按钮：底色交给系统原生，悬停变浅灰做按压力反馈--*/
-#remove:hover,
-#CancelBtn:hover,
-#ExitPayBtn:hover {
+#remove:hover {
     background-color: rgb(200, 200, 200);
 }
 
@@ -113,163 +91,4 @@ QTreeView::indicator:checked {
 	border: 1px solid rgb(0, 85, 255);
 	background-color: rgb(0, 85, 255);
 	image: url(:/Resources/check.svg);
-}
-
-
-/*==== 上传文件弹窗（Common/Widgets/UploadFiles）====
-    整块样式只在这里写一份：.ui 里不写任何 styleSheet。
-    控件 objectName 都带语义前缀，避免和别的弹窗的 titleLab 之类撞车。====*/
-
-QWidget#bg {
-    background-color: rgb(255, 255, 255);
-    border-radius: 10px;
-}
-
-QLabel#titleLab {
-    color: rgb(26, 26, 26);
-    font-size: 18px;
-}
-
-/*--标题栏两个圆按钮：默认无底，悬停才给浅灰圆角--*/
-QToolButton#btnMin,
-QToolButton#btnClose {
-    border: none;
-    background: transparent;
-    border-radius: 4px;
-}
-
-QToolButton#btnMin:hover,
-QToolButton#btnClose:hover {
-    background-color: rgb(241, 243, 245);
-}
-
-/*--拖拽区：平时灰虚线，文件拖进来时变蓝加深浅底。
-    dragActive 是 cpp 里 setProperty 的动态属性，改动后要 unpolish/polish。--*/
-QFrame#dropArea {
-    border: 1px dashed rgb(216, 220, 228);
-    border-radius: 10px;
-    background-color: transparent;
-}
-
-QFrame#dropArea[dragActive="true"] {
-    border: 1px dashed rgb(79, 139, 255);
-    background-color: rgb(247, 250, 255);
-}
-
-QWidget#noticeBar {
-    background-color: rgb(238, 244, 255);
-    border-radius: 8px;
-}
-
-QLabel#noticeLab {
-    color: rgb(74, 85, 104);
-    font-size: 14px;
-}
-
-QLabel#dropHint {
-    color: rgb(154, 161, 172);
-    font-size: 15px;
-}
-
-QLabel#orLabel {
-    color: rgb(183, 188, 197);
-    font-size: 14px;
-}
-
-/*--主按钮：胶囊 + 紫蓝渐变，悬停整体压深一档，按下再深一档。
-    borderRadius 取高度的一半（46/2）才是正圆头。--*/
-QPushButton#btnLocalFile {
-    border: none;
-    border-radius: 20px;
-    color: rgb(255, 255, 255);
-    font-size: 15px;
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgb(139, 124, 246), stop:1 rgb(79, 139, 255));
-}
-
-QPushButton#btnLocalFile:hover {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgb(126, 109, 238), stop:1 rgb(61, 125, 247));
-}
-
-QPushButton#btnLocalFile:pressed {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgb(110, 93, 224), stop:1 rgb(46, 108, 232));
-}
-
-QPushButton#btnLocalFolder {
-    border: none;
-    background: transparent;
-    color: rgb(45, 127, 249);
-    font-size: 14px;
-}
-
-QPushButton#btnLocalFolder:hover {
-    color: rgb(22, 102, 214);
-}
-
-QLabel#listTitle {
-    color: rgb(26, 26, 26);
-    font-size: 14px;
-}
-
-QPushButton#btnAddMore {
-    border: 1px solid rgb(216, 220, 228);
-    border-radius: 14px;
-    background-color: rgb(255, 255, 255);
-    color: rgb(45, 127, 249);
-    font-size: 13px;
-    padding: 4px 14px;
-}
-
-QPushButton#btnAddMore:hover {
-    border-color: rgb(79, 139, 255);
-    background-color: rgb(245, 249, 255);
-}
-
-QScrollArea#scrollArea,
-QWidget#scrollContent {
-    background: transparent;
-    border: none;
-}
-
-/*--上传队列的一行--*/
-QWidget#uploadRow {
-    background-color: rgb(247, 248, 250);
-    border-radius: 8px;
-}
-
-QLabel#uploadName {
-    color: rgb(26, 26, 26);
-    font-size: 13px;
-}
-
-QLabel#uploadInfo {
-    color: rgb(138, 144, 153);
-    font-size: 12px;
-}
-
-QProgressBar#uploadBar {
-    border: none;
-    background-color: rgb(230, 233, 238);
-    border-radius: 2px;
-}
-
-QProgressBar#uploadBar::chunk {
-    border-radius: 2px;
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgb(139, 124, 246), stop:1 rgb(79, 139, 255));
-}
-
-QToolButton#uploadRemove {
-    border: none;
-    background: transparent;
-    border-radius: 4px;
-    color: rgb(138, 144, 153);
-    font-size: 12px;
-}
-
-QToolButton#uploadRemove:hover {
-    background-color: rgb(236, 238, 242);
-    color: rgb(227, 77, 89);
 }

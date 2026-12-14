@@ -10,7 +10,9 @@
 - 空/加载/失败态统一 `ListStateOverlay`（parent=view）。`PagingDevice` 有跳页 + 每页条数，job 里 pageSize 按值捕获。
 - 操作列 `ButtonDelegate`：一格一盒、按钮数可变、宽度均分（sizeHint=N×30），图标居中留 2.5px 且必须传 `QIcon`；高度按单元格算，**不能用表头高度**；列宽 `ResizeToContents` 必须在 `header()->restoreState()` 之后。删除用 `addDangerData`（悬停红），其它 `addDefaultData`。
 - 搜索按钮统一 `QPushButton` 纯文字 + 同一份 QSS（`rgb(85,170,255)`/白字/`padding:5px 16px`/悬停 `rgb(0,85,255)`），不带图标；别写 `border:none`（抹掉默认内边距，文字贴边）。
-- **弹窗主/次按钮 objectName 固定 `define`/`remove`**，样式只在 `Resources/qss/style.css` 写一次（蓝 `rgb(0,170,255)` 白字 → 悬停 `rgb(0,85,255)`；取消悬停 `rgb(200,200,200)`）。新弹窗沿用这两个名字即自动生效，**禁止**再往 .ui 写按钮 styleSheet。`#ConfirmPayBtn/#DoneBtn` 同主按钮，`#CancelBtn/#ExitPayBtn` 同取消。
+- **弹窗主/次按钮 objectName 固定 `define`/`remove`**，这条跨界面规则写在 `Resources/qss/style.css`（蓝 `rgb(0,170,255)` 白字 → 悬停 `rgb(0,85,255)`；取消悬停 `rgb(200,200,200)`）。新弹窗沿用这两个名字即自动生效。
+- **只有 `define`/`remove` 允许悬停变色**。禁止页面级/容器级通配 `QPushButton:hover`（曾用 `#bg`/`#widget_6`/`#UserMgrPageClass QPushButton:hover`，会让图标按钮、上传按钮悬停整块变蓝 —— 牢大明确要求改回来）。要按下反馈写 `:pressed`；图标按钮的悬停只换 svg，不改背景。
+- **样式分层**：`style.css` 只放全局（`QTreeView`/`QToolTip`/`QMessageBox`/`#define`/`#remove`/勾选框指示器）；单界面专用样式（充值金额按钮、上传弹窗整块）一律写该界面 `.ui` 顶层 `styleSheet`。
 - 记住密码 `PasswordObfuscation`（`enc:`+XOR/Base64，非真加密）。
 - **输入框下方红色提示**：`rgb(255,0,0)` 的 `QLabel` 必须常驻占位（`minimumHeight=16`），且所在行用 `QGridLayout`（提示单独占一行）。横排 `QHBoxLayout` 里插提示行会把同排其它控件往下挤，看着像错位。
 - **邮箱统一 `@91.com`**：校验/规范化/提示文案全走 `Common/Utils/EmailValidator.hpp`（`isValid` 空值放行、`normalized` 域名小写、`errorText`），界面 + Service 双拦，别再写第二份正则。
@@ -46,7 +48,7 @@
 - **树形删除只允许叶子，超管也不行**：页面用未过滤全量树先拦（页面节点是浅拷贝，children 可能被裁空），Service/`hasChildren` 查库兜底；批量是整批拒绝不是跳过。树勾选走首列原生 `CheckStateRole` + `TreeCheckDelegate.h`，只给叶子 `ItemIsUserCheckable`。
 - Dao 都收显式 `const QSqlDatabase& con`（可 `QSQLITE :memory:` 测）。`role` 是 MySQL 关键字，`RoleDao` 手写参数化 SQL。跨表事务必须同一 con。
 - 部门：三级 ID `1 / [2,50] / [51,max]`，四级不入库，`ancestors` 由 Service 维护，修改态锁上级下拉。**显示顺序 `order_num` 不由用户填**：`insertDept` 按同级已有最大 +1 推导（`MaxOrderNum` 不过滤 `is_deleted`，删过也不复用号），弹窗只做只读预览（首屏 `GetDeptTreeWithOrders` 带回 `m_maxOrderNums`，切上级查表即算，不查库）。角色：`role_user` + `user.remark` 双表，一个用户只能一个角色；admin/teacher 禁止删/停用/改名。
-- 两套用户新增不能混用：登录 `register_user`（随机 12 位账号）vs 管理端 `insertUser`。敏感词 `SensitiveWords.hpp`，写入口 `register_user/insertUser/updateUser/modify_nickName`。
+- 两套用户新增不能混用：登录 `register_user`（随机 12 位账号）vs 管理端 `insertUser`。**两头都不让人填账号**：`insertUser` 里 `userName` 为空即 `CaptchaMaker::RandomAccount()` 生成 12 位数字并查重重试（最多 20 次），弹窗新增态整行隐藏账号；修改态只读展示。Excel 批量导入模板同样没有账号列。敏感词 `SensitiveWords.hpp`，写入口 `register_user/insertUser/updateUser/modify_nickName`。
 
 ## 已知遗留
 - `AddUser/`、`AddRole/`、`Module/Home/HelpCenter/` git untracked；`IconButton` 保留但无页面使用。README.md 是完整架构文档，改架构顺手同步。

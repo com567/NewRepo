@@ -14,8 +14,8 @@ QT_END_NAMESPACE
 /*
  * 用户新增 / 修改共用一个弹窗，格式对齐 MenuAddDlg：
  *   .ui 里一层 plain QWidget「bg」承载白底样式，字段按行排布，按钮 define / remove。
- *   setUser(nullptr)  → 新增态：账号、昵称、密码必填
- *   setUser(已有用户) → 修改态：账号只读、密码框禁用（改密码走个人中心流程）
+ *   setUser(nullptr)  → 新增态：昵称、密码必填；账号整行隐藏（由 Service 生成 12 位随机号）
+ *   setUser(已有用户) → 修改态：账号只读展示、密码框禁用（改密码走个人中心流程）
  * 保存按态走 UserService::insertUser / updateUser；id / creation_time / creator /
  * online_time / is_unsubscribe 这些系统字段由 Service / Dao 统一填，界面不碰。
  */

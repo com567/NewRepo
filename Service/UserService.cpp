@@ -3,6 +3,7 @@
 #include "Common/Config/Config.h"
 #include "Common/Redis/CacheCodec.hpp"
 #include "Common/Redis/RedisCache.h"
+#include "Common/Utils/CaptchaMaker.h"
 #include "ContextHolder.h"
 #include <QDateTime>
 #include <QFile>
@@ -43,8 +44,29 @@ bool UserService::insertUser(const std::shared_ptr<User>& user)
 	user->userName = user->userName.trimmed();
 	user->nickName = user->nickName.trimmed();
 	user->phoneNumber = user->phoneNumber.trimmed();
-	if (user->userName.isEmpty() || user->nickName.isEmpty()) {
-		throw std::runtime_error("账号和昵称不能为空");
+	if (user->nickName.isEmpty()) {
+		throw std::runtime_error("昵称不能为空");
+	}
+
+	/*
+	 * 账号不由人填：登录账号是 12 位随机数字，统一在这里生成，
+	 * 界面（单条新增）和批量导入都只传昵称/密码/其余字段。
+	 * 放在业务层而不是界面层，是为了让「从 Excel 导入」这类绕过界面的入口
+	 * 也拿得到同样的账号，不会出现一批空账号。
+	 * 12 位数字碰撞概率极低，但仍要查重后重试，理论失败才抛错。
+	 */
+	if (user->userName.isEmpty()) {
+		static constexpr int kMaxTries = 20;
+		for (int i = 0; i < kMaxTries; ++i) {
+			const QString candidate = CaptchaMaker::RandomAccount();
+			if (!userService->searchUser_name(candidate)) {
+				user->userName = candidate;
+				break;
+			}
+		}
+		if (user->userName.isEmpty()) {
+			throw std::runtime_error("账号生成失败，请重试");
+		}
 	}
 	// 账号和昵称都是对外展示的用户名，都不允许带敏感词
 	if (auto hit = SensitiveWords::firstMatch(user->userName); !hit.isEmpty()) {
@@ -58,7 +80,7 @@ bool UserService::insertUser(const std::shared_ptr<User>& user)
 	}
 
 	// 账号唯一性直接查 Dao：UserService::searchUser_name 有「随机账号必须 12 位」的
-	// 登录页约束，管理端允许超管自定义账号，不能走那层校验。
+	// 登录页约束，这里走 Dao 是为了连历史数据里非 12 位的账号也能判重。
 	if (userService->searchUser_name(user->userName)) {
 		throw std::runtime_error("账号已被占用");
 	}

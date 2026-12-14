@@ -300,7 +300,7 @@ HdyStudentManager/
 | `PersonallnfoPage` | `QWidget` | `Module/Home/Personallnfo/*` | 个人中心：查看/修改昵称、性别、生日、手机号、头像 |
 | `HelpCenter` | `QWidget` | `Module/Home/HelpCenter/*` | 帮助与反馈静态页，无业务槽 |
 | `UserMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.*` | 用户分页列表、组合查询、排序、新增、单条/批量删除、进入编辑弹窗 |
-| `UserAddDlg` | `QWidget` | `.../Manage/UserMgrPage/AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（账号/昵称/密码必填），`setUser(用户)` 修改（账号只读、密码禁用）；按态走 `insertUser` / `updateUser`，发 `sig_saved()` |
+| `UserAddDlg` | `QWidget` | `.../Manage/UserMgrPage/AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（昵称/密码必填，**账号整行隐藏**，由 Service 生成 12 位随机号），`setUser(用户)` 修改（账号只读展示、密码禁用）；按态走 `insertUser` / `updateUser`，发 `sig_saved()` |
 | `MenuMgrPage` | `QWidget` | `.../Manage/MenuMgrPage/MenuMgrPage.*` | 菜单树查询、增删改入口、批量删除（只允许勾选叶子）、展开/收起 |
 | `MenuAddDlg` | `QWidget` | `.../Manage/MenuMgrPage/AddMenu/MenuAddDlg.*` | 菜单新增 / 修改**共用**表单：`setMenus(树/父菜单)` 新增、`setEditMenu(菜单)` 修改（ID 与上级菜单锁定）；按态走 `insertMenu` / `updateMenu`，发 `sig_saved()` |
 | `Replenishing` | `QWidget` | `.../Replenishing/Replenishing.*` | 金额选择，弹 `PayDlg` |
@@ -554,16 +554,17 @@ RoleMgrPage 构造 → 复用 UserMgrPage 的四段式布局 + CheckBoxDelegate
 **⑤ 管理端新增用户链路（与登录页 `register_user` 是两套）**
 
 ```
-新增：on_Add_clicked → requireSuperAdmin → UserAddDlg::setUser(nullptr)（账号/昵称/密码必填）
+新增：on_Add_clicked → requireSuperAdmin → UserAddDlg::setUser(nullptr)（昵称/密码必填，账号行隐藏）
 修改：操作列「修改」→ requireSuperAdmin → UserAddDlg::setUser(用户)（账号只读、密码禁用）
  → 字段校验通过 → confirmSuperAdminWriteAsync → MsgBox::Warning 警告确认，取消不写库
  → 点确定立即 close() 弹窗；线程池 UserService::insertUser / updateUser
-   ← 超管兜底；账号/昵称/手机号唯一 + 格式校验
+   ← 超管兜底；账号为空则 CaptchaMaker::RandomAccount() 生成 12 位数字并查重重试；
+     昵称/手机号唯一 + 格式校验
  → UserDao::insert_user / update_user   ← 全字段写入；空手机号/生日写 NULL
- → done 回 GUI 线程弹通知 → sig_saved() → UserMgrPage::on_Renovate_clicked → 重新查页刷新
+ → done 回 GUI 线程弹通知（新增时提示里带生成的登录账号）→ sig_saved() → 重新查页刷新
 ```
 
-> 登录页 `register_user` 是「昵称当参数、随机生成 12 位账号」的自助注册；管理端 `insertUser` 由超管自定义账号、昵称、密码、角色和状态，二者互不复用。账号唯一性在 `insertUser` 里直接查 Dao —— `UserService::searchUser_name` 带有「必须 12 位」的登录页约束，不能拿来做管理端校验。
+> 登录页 `register_user` 是「昵称当参数、随机生成 12 位账号」的自助注册；管理端 `insertUser` 也是同一套账号生成规则（`userName` 留空即生成），只是多带了角色与状态。**两个入口都不让人填账号**，避免自造账号、账号重名、账号带敏感词。账号唯一性在 `insertUser` 里直接查 Dao 重试 —— `UserService::searchUser_name` 带有「必须 12 位」的登录页约束，不能拿来做生成后的校验。批量导入同理：模板没有账号列。
 
 **③ 写操作与权限（以删除用户为例）**
 
@@ -645,7 +646,9 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 - **include 顺序**：自定义头文件 `"xxx.h"`（含 `ui_xxx.h`）写在库头文件 `<QWidget>` 之前，全项目统一。
 - **实体前置声明**：`User` / `Menu` / `RouterVo` / `MetaVo` 都是 `struct`，前置声明必须写 `struct`。
 - **UI 结构**：每个 `.ui` 根 widget 下必须先垫一层 plain `QWidget`（如 `bg` / `Function_zone`）承载白底圆角样式，内容控件放进它的布局，不允许直接拼在顶层布局上（顶层是自定义 QWidget 子类，样式表背景默认不生效）。
-- **弹窗主/次按钮**：所有弹窗的确认按钮 `objectName` 固定为 `define`、取消按钮固定为 `remove`，样式**只在 `Resources/qss/style.css` 定义一次**（主按钮 `rgb(0,170,255)` 白字 → 悬停 `rgb(0,85,255)`；次按钮悬停 `rgb(200,200,200)`），另有 `#ConfirmPayBtn` / `#DoneBtn` 归入主按钮、`#CancelBtn` / `#ExitPayBtn` 归入次按钮。新弹窗沿用这两个名字即自动生效，**不要**再往 `.ui` 里写按钮 `styleSheet`（原先是 5 个弹窗各抄一份，改一处漏四处）。
+- **弹窗主/次按钮**：所有弹窗的确认按钮 `objectName` 固定为 `define`、取消按钮固定为 `remove`，这条**跨界面复用**的样式只写 `Resources/qss/style.css` 一份（主按钮 `rgb(0,170,255)` 白字 → 悬停 `rgb(0,85,255)`；次按钮悬停 `rgb(200,200,200)`）。新弹窗沿用这两个名字即自动生效。
+- **只有 `define` / `remove` 允许悬停变色**。除此之外的按钮——工具栏图标按钮、上传弹窗的「本地文件」、窗口最小化/关闭、队列删除——**不要**加 `:hover` 变色，需要按下反馈就写 `:pressed`。之前 `#bg QPushButton:hover` 这类「整片按钮」通配规则已经全部摘掉，别再写回来。
+- **样式分层**：`style.css` **只放全局样式**（`QTreeView` / `QToolTip` / `QMessageBox` / `#define` / `#remove` / 勾选框指示器）；凡是只有某一个界面用的样式——充值金额按钮、上传弹窗整块——**一律写回该界面的 `.ui` 顶层 `styleSheet`**，不往全局表里塞。
 - **改完 `.ui` 要全量重生成**：uic 重新产出 `ui_*.h` 后 ninja 常回 `no work to do`，obj 里还是旧 QSS，界面看不到改动。可靠做法是删掉 `HdyStudentManager_autogen` 与全部 `*.obj` 后再 build（全量 57 步），并核对 `.ui` 数 == `ui_*.h` 数、每个 obj 时间 ≥ 对应 ui 头。
 - **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `"教职员工"` / `admin` / `common` / `teacher` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。三档角色：`common` 普通用户、`admin` 超级管理员（读写全量）、`teacher` 教职员工（**可读全部菜单但无任何写权限**，靠 `role.role_key` 标识，不需要在 `Function_menu.perms` 里加 teacher）。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部非 admin 菜单，**不再依赖 `role_menu` 逐项命中**；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）仅 admin / teacher 可见。`role_user` 用于识别绑定了 admin / teacher 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单，勾选范围统一取 `GetAssignableMenuList(roleKey)`（admin / teacher 全勾，common 只勾 10 项非 admin）；不可查看的项灰色且不可勾选。权限标识与菜单权限字符都改成 `QComboBox`（`Common/Widgets/PermissionCombo.hpp`，data 才是写库值），角色下拉切换会立刻重算整棵树的勾选，旁边 `help.svg` 问号图标悬停提示「common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限」。保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 现有：common 角色 10 项、admin 角色 15 项；teacher 角色由超管在角色管理里新增，勾选全部 15 项后随 `role` 一起在一个事务里落库。
 - **新增查重只读内存**：角色页从 `RoleMgrPage::m_pageCache`（翻过的页 + 当前表格行）收 `角色名称 / 权限标识` 集合，菜单页额外保存一份全量菜单树 `MenuMgrPage::m_allMenus`（树形展示无分页器），递归收 `菜单名称` 集合；两个集合分别通过 `RoleAddDlg::setExistingKeys()` / `MenuAddDlg::setExistingNames()` 传给弹窗，在**字段校验后、警告确认前**拦截重复，不为此查数据库。修改态不查重（排除自己）。Service 层原有的唯一性校验保留作绕过界面时的兜底。
@@ -654,7 +657,7 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
   `UPDATE ... SET user_state = 0 WHERE id = ? AND password = ? AND user_state <> 0`
   靠 `numRowsAffected() > 0` 原子完成验密 + 停用；`UserService::unsubscribe_self()` 的 id 强制取 `selfId()`，UI 只传密码。**密码按项目现状明文存库，不要擅自引入哈希**。
 - **用户名敏感词**：`Common/Base/SensitiveWords.hpp` 是内存词库（header-only，函数内静态容器，全 TU 共享一份），检测时先去掉空白/常见分隔符并转小写，挡住「毛 泽-东」「傻 逼」这类拆分绕过。内置表按四组分：中国近现代领导人/历史人物、新中国当代领导人、其他知名国家领导人（以上三组共 43 词），以及**侮辱性辱骂词汇 / 歧视性称谓 / 历史伤痛类称谓**（`傻逼`、`你他妈`、`操你妈`、`狗日的`、`贱人`、`东亚病夫`、`支那`、`小日本`、`黑鬼`、`娘炮`、`慰安妇` 等）。词库可运行时 `add/remove/reset`，进程退出即恢复内置表。
-- **敏感词是「所有文本字段」的硬闸门**（`Common/Utils/SensitiveGuard.hpp`）：任何新增/修改弹窗在点确定时，把要落库的文本字段一起交给 `SensitiveGuard::hit({ {字段名, 文本}, ... }, this, true)`；命中就弹 `MsgBox::Warning` 警告框（正文形如「「部门名称」包含敏感词：傻逼，请修改后再提交。」）并**直接 return，什么都不写**。已接入：用户（账号 + 昵称）、菜单（菜单名称 / 路由名称 / 路由地址 / 组件路径）、部门（部门名称 / 负责人 / 备注）、角色（角色名称 / 备注）、个人中心昵称、登录页注册用户名。`MsgBox` 新增 `Closed()` 信号，警告框关掉后把正在编辑的弹窗重新挂回 `Coating` 遮罩，用户改完词可以接着提交，不用重开重填。
+- **敏感词是「所有文本字段」的硬闸门**（`Common/Utils/SensitiveGuard.hpp`）：任何新增/修改弹窗在点确定时，把要落库的文本字段一起交给 `SensitiveGuard::hit({ {字段名, 文本}, ... }, this, true)`；命中就弹 `MsgBox::Warning` 警告框（正文形如「「部门名称」包含敏感词：傻逼，请修改后再提交。」）并**直接 return，什么都不写**。已接入：用户（昵称；账号是系统生成的数字，不查）、菜单（菜单名称 / 路由名称 / 路由地址 / 组件路径）、部门（部门名称 / 负责人 / 备注）、角色（角色名称 / 备注）、个人中心昵称、登录页注册用户名。`MsgBox` 新增 `Closed()` 信号，警告框关掉后把正在编辑的弹窗重新挂回 `Coating` 遮罩，用户改完词可以接着提交，不用重开重填。
     - 唯一例外是**密码**：密文输入、不参与任何展示，限制密码用词只会让用户没法设置自己想要的强密码。手机号有 `^1[3-9]\d{9}$` 的数字正则，天然不含词。
     - 业务层兜底：`UserService` / `MenuService` / `RoleService` / `DeptService` 的写入口各再判一次（`MenuService` / `RoleService` / `DeptService` 抛 `std::runtime_error`，`AsyncDb` 会把异常文本直接当失败原因显示出来），绕过界面也写不进去。
 - **角色表名**：`role` 是 MySQL 8 关键字，所有 SQL 写成 `` `role` ``（带反引号）。`SqlBuilder::validIdentifier()` 只允许 `[A-Za-z0-9_]`，会拒绝带反引号的表名，所以 `RoleDao` 手写成参数化 SQL：表/列名写死在代码里，值一律走 `?` 占位符。表名集中在 `Dao/RoleDao.h` 的 `kRoleTableName`，换库表名只改这一处。

@@ -50,12 +50,14 @@ void UserAddDlg::setUser(const std::shared_ptr<User>& user)
 	const bool create = isCreate();
 	ui->titleLab->setText(titleHtml(create ? QStringLiteral("添加用户") : QStringLiteral("修改用户")));
 
-	// 账号是登录标识，修改态不让动；密码修改是账号自身流程，不在这个管理弹窗里。
-	// 这两个字段在修改态都不是必填，把红 * 一起去掉，别误导用户。
-	ui->label_account->setText(fieldHtml(QStringLiteral("账号"), create));
-	ui->label_password->setText(fieldHtml(QStringLiteral("密码"), create));
-	ui->accountEdit->setEnabled(create);
+	// 账号是登录标识，且由系统自动生成（12 位随机数字，Service 负责）：
+	// 新增态整行不显示，免得有人以为要填；修改态只读展示，不让动。
+	// 密码修改是账号自身流程，不在这个管理弹窗里，所以修改态也不是必填。
+	ui->row_account->setVisible(!create);
+	ui->label_account->setText(fieldHtml(QStringLiteral("账号"), false));
+	ui->accountEdit->setEnabled(false);
 	ui->accountEdit->clear();
+	ui->label_password->setText(fieldHtml(QStringLiteral("密码"), create));
 	ui->passwordEdit->setEnabled(create);
 	ui->passwordEdit->clear();
 	ui->passwordEdit->setPlaceholderText(
@@ -106,7 +108,7 @@ void UserAddDlg::on_define_clicked()
 	// 修改态在副本上改，校验失败不会把内存里的原用户改花
 	auto user = create ? std::make_shared<User>() : std::make_shared<User>(*m_user);
 	if (create) {
-		user->userName = ui->accountEdit->text().trimmed();   // 账号只在新增时可填
+		// 账号不在这里填：UserName 留空，由 UserService::insertUser 生成 12 位随机号
 		user->password = ui->passwordEdit->text();
 	}
 	user->nickName = ui->nickEdit->text().trimmed();
@@ -119,25 +121,20 @@ void UserAddDlg::on_define_clicked()
 	user->remark = ui->roleBox->currentIndex() == 1 ? ContextHolder::superAdminRole() : QString();
 	user->user_state = ui->stateNormal->isChecked() ? 1 : 0;
 
-	if (user->nickName.isEmpty()
-		|| (create && (user->userName.isEmpty() || user->password.isEmpty()))) {
+	if (user->nickName.isEmpty() || (create && user->password.isEmpty())) {
 		NotifyTipManager::instance()->addNotifyTip(
 			NotifyTipBox::IconType::Error, QStringLiteral("带 * 为必填项"));
 		return;
 	}
 
 	/*
-	 * 敏感词闸门：账号与昵称都过词库，命中就弹警告框拦下，不进入写库流程。
-	 * 修改态账号只读、改不了，所以只查昵称——否则历史数据里带敏感词的账号
-	 * 会永远存不了，管理员连改昵称都做不到。
+	 * 敏感词闸门：昵称过词库，命中就弹警告框拦下，不进入写库流程。
+	 * 账号不查：它是系统生成的 12 位数字，不可能带词，查了也没用。
+	 * 修改态账号只读、改不了，本来也只查昵称。
 	 * 密码不查：它是密文输入、不参与任何展示，且限制密码用词只会让用户没法
 	 * 设置自己想要的强密码。
 	 */
-	const bool blocked = create
-		? SensitiveGuard::hit({ { QStringLiteral("账号"), user->userName },
-				{ QStringLiteral("昵称"), user->nickName } }, this, true)
-		: SensitiveGuard::hit({ { QStringLiteral("昵称"), user->nickName } }, this, true);
-	if (blocked) {
+	if (SensitiveGuard::hit({ { QStringLiteral("昵称"), user->nickName } }, this, true)) {
 		return;
 	}
 
@@ -153,7 +150,11 @@ void UserAddDlg::on_define_clicked()
 			if (!ok) {
 				return { false, QStringLiteral("保存失败，请检查权限或数据库连接") };
 			}
-			return { true, create ? QStringLiteral("新增用户成功") : QStringLiteral("修改用户成功") };
+			if (create) {
+				// 账号是系统生成的，管理员得知道它才能把账号告诉对方
+				return { true, QStringLiteral("新增用户成功，登录账号：%1").arg(user->userName) };
+			}
+			return { true, QStringLiteral("修改用户成功") };
 		},
 		[this](const AsyncWriteResult& result) {
 			NotifyTipManager::instance()->addNotifyTip(

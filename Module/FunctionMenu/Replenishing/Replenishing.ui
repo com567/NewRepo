@@ -16,6 +16,23 @@
   <property name="styleSheet">
    <string notr="true">#ReplenishingClass{
 	background-color: rgb(255, 255, 255);
+}
+
+/*--充值金额按钮：白底黑字淡蓝细边框，悬停/选中变深蓝--*/
+#AmountGrid QPushButton {
+	background-color: rgb(255, 255, 255);
+	color: rgb(0, 0, 0);
+	border: 1px solid rgb(99, 233, 250);
+	border-radius: 6px;
+	font: 16pt "微软雅黑";
+	min-height: 60px;
+}
+
+#AmountGrid QPushButton:hover,
+#AmountGrid QPushButton:checked {
+	background-color: rgb(0, 0, 127);
+	color: rgb(255, 255, 255);
+	border-color: rgb(0, 0, 127);
 }</string>
   </property>
   <layout class="QVBoxLayout" name="mainLayout">
