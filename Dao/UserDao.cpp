@@ -189,6 +189,11 @@ bool UserDao::insert_user(const std::shared_ptr<User>& user, const QSqlDatabase&
         qDebug() << "UserDao::insert_user error";
         return false;
     }
+    // 自增 id 回填：新增用户后要立刻写 role_user（权限绑定），拿不到主键就没法绑
+    const QVariant newId = ins.lastInsertId();
+    if (newId.isValid()) {
+        user->id = newId.toInt();
+    }
     return true;
 }
 
@@ -235,10 +240,12 @@ bool UserDao::is_admin(qint32 id, const QSqlDatabase& con)
 	return ContextHolder::isSuperAdminRole(user->remark);
 }
 
-bool UserDao::register_user(const QString& account, const QString& password, const QSqlDatabase& con)
+bool UserDao::register_user(const QString& account, const QString& password, const QSqlDatabase& con, qint32* newId)
 {
+    // 账号随机生成（自注册不让人填账号），昵称才是登录页传进来的 account
+    const QString generated = CaptchaMaker::RandomAccount();
     SqlInsertBuilder ins("Taoist_temple_user");
-    ins.set("user_name", CaptchaMaker::RandomAccount())
+    ins.set("user_name", generated)
         .set("nick_name", account)
         .set("password", password)
         .set("creation_time", QDateTime::currentDateTime().toString("yyyy-MM-dd"))
@@ -248,6 +255,11 @@ bool UserDao::register_user(const QString& account, const QString& password, con
     if (!ins.exec(con)) {
         qDebug() << "UserDao::register_user error";
         return false;
+    }
+    // 注册后要绑默认角色（role_user），把自增 id 交回调用方在同一事务里写
+    if (newId) {
+        const QVariant id = ins.lastInsertId();
+        *newId = id.isValid() ? id.toInt() : 0;
     }
     return true;
 }

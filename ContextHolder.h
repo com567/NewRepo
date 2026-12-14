@@ -29,6 +29,7 @@ public:
 	static bool isSuperAdminRole(const QString& remark); // 判断一个角色值是否为超管
 	static QString superAdminRoleKey();                 // "admin" 字面量的唯一来源（role.role_key）
 	static bool isSuperAdminRoleKey(const QString& roleKey); // 判断角色标识是否为超管
+	static QString normalRole();                        // "普通用户" 字面量的唯一来源（role.role_name）
 	static QString normalRoleKey();                     // "common" 字面量的唯一来源（未绑定角色的兜底）
 	static QString teacherRole();                       // "教职员工" 字面量的唯一来源
 	static QString teacherRoleKey();                    // "teacher" 字面量的唯一来源（role.role_key）

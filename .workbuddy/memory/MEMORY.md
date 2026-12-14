@@ -36,8 +36,10 @@
 - 资源三方对齐：`Resource.qrc` == 源码 `:/Resources/...` == 磁盘；复查 `out/_rescheck/check_resources.py`。默认头像 `:/Resources/man.jpg`。
 
 ## 权限
-- 身份判断全走 `ContextHolder` 静态 API（`isSuperAdmin/isSelf/selfId/requireSuperAdmin/confirmSuperAdminWrite(Async)/permissionHelpText`）；新增角色 key 必须加进去。
+- 身份判断全走 `ContextHolder` 静态 API（`isSuperAdmin/isSelf/selfId/requireSuperAdmin/confirmSuperAdminWrite(Async)/permissionHelpText`）；新增角色 key 必须加进去。角色名字面量也收口：`superAdminRole()/teacherRole()/normalRole()`。
 - 菜单按角色过滤：`MenuDao::GetMenuListByUserId`（common 按 `perms` 放行非 admin 菜单，perms=admin 子树仅 admin/teacher 可见）。teacher 只读，写操作 `isSuperAdmin()` 兜底。
+- **用户 ↔ 角色两表一个事实，必须同事务成对写**：`user.remark` 存角色名（写权限唯一依据，普通用户 NULL）、`role_user` 存 `role_id`（归属，菜单兜底认 admin/teacher）。五条路径全覆盖：新增/修改用户、自助注册、角色分配、删角色。角色名 → `role_id` 一律 `RoleDao::search_by_name()` 回表查，**禁止写死 1/2/3**。`insert_user` 用 `SqlInsertBuilder::lastInsertId()` 回填 `user->id`，否则同事务绑不了角色。
+- 用户弹窗角色下拉 = 三档内置（普通用户/超级管理员/教职员工），`itemData` 存角色名（普通用户空串），保存读 `currentData()` 不按下标；编辑到自定义角色的用户追加一项原样保留，避免静默降级。
 
 ## 异步数据库（唯一入口）
 - **铁律：能在内存查到的绝不查库**。搜索/过滤/查重/下拉一律基于内存全量（`m_allMenus`/`m_allDepts`/`m_pageCache`），只有首次加载与写后刷新才查。
@@ -48,7 +50,7 @@
 - **树形删除只允许叶子，超管也不行**：页面用未过滤全量树先拦（页面节点是浅拷贝，children 可能被裁空），Service/`hasChildren` 查库兜底；批量是整批拒绝不是跳过。树勾选走首列原生 `CheckStateRole` + `TreeCheckDelegate.h`，只给叶子 `ItemIsUserCheckable`。
 - Dao 都收显式 `const QSqlDatabase& con`（可 `QSQLITE :memory:` 测）。`role` 是 MySQL 关键字，`RoleDao` 手写参数化 SQL。跨表事务必须同一 con。
 - 部门：三级 ID `1 / [2,50] / [51,max]`，四级不入库，`ancestors` 由 Service 维护，修改态锁上级下拉。**显示顺序 `order_num` 不由用户填**：`insertDept` 按同级已有最大 +1 推导（`MaxOrderNum` 不过滤 `is_deleted`，删过也不复用号），弹窗只做只读预览（首屏 `GetDeptTreeWithOrders` 带回 `m_maxOrderNums`，切上级查表即算，不查库）。角色：`role_user` + `user.remark` 双表，一个用户只能一个角色；admin/teacher 禁止删/停用/改名。
-- 两套用户新增不能混用：登录 `register_user`（随机 12 位账号）vs 管理端 `insertUser`。**两头都不让人填账号**：`insertUser` 里 `userName` 为空即 `CaptchaMaker::RandomAccount()` 生成 12 位数字并查重重试（最多 20 次），弹窗新增态整行隐藏账号；修改态只读展示。Excel 批量导入模板同样没有账号列。敏感词 `SensitiveWords.hpp`，写入口 `register_user/insertUser/updateUser/modify_nickName`。
+- 两套用户新增不能混用：登录 `register_user`（随机 12 位账号）vs 管理端 `insertUser`。**两头都不让人填账号**：`insertUser` 里 `userName` 为空即 `CaptchaMaker::RandomAccount()` 生成 12 位数字并查重重试（最多 20 次），弹窗新增态整行隐藏账号；修改态只读展示。注册也走 `RoleUserDao::registerUserWithRole`（user + role_user 同事务）。Excel 批量导入模板同样没有账号列。敏感词 `SensitiveWords.hpp`，写入口 `register_user/insertUser/updateUser/modify_nickName`。
 
 ## 已知遗留
 - `AddUser/`、`AddRole/`、`Module/Home/HelpCenter/` git untracked；`IconButton` 保留但无页面使用。README.md 是完整架构文档，改架构顺手同步。

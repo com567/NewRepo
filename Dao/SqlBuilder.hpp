@@ -386,11 +386,20 @@ public:
 				<< query.lastError().text();
 			return false;
 		}
+		m_lastInsertId = query.lastInsertId();
 		return true;
+	}
+
+	//exec 成功后取自增主键（自增表才有意义）；调用方负责把它回填到实体上，
+	//否则新增后立即要写的关联表（如 role_user）拿不到 user_id。
+	QVariant lastInsertId() const
+	{
+		return m_lastInsertId;
 	}
 
 private:
 	QString m_table;
 	QStringList m_columns;
 	QVariantList m_values;
+	QVariant m_lastInsertId;
 };

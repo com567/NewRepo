@@ -300,7 +300,7 @@ HdyStudentManager/
 | `PersonallnfoPage` | `QWidget` | `Module/Home/Personallnfo/*` | 个人中心：查看/修改昵称、性别、生日、手机号、头像 |
 | `HelpCenter` | `QWidget` | `Module/Home/HelpCenter/*` | 帮助与反馈静态页，无业务槽 |
 | `UserMgrPage` | `QWidget` | `Module/FunctionMenu/Manage/UserMgrPage/UserMgrPage.*` | 用户分页列表、组合查询、排序、新增、单条/批量删除、进入编辑弹窗 |
-| `UserAddDlg` | `QWidget` | `.../Manage/UserMgrPage/AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（昵称/密码必填，**账号整行隐藏**，由 Service 生成 12 位随机号），`setUser(用户)` 修改（账号只读展示、密码禁用）；按态走 `insertUser` / `updateUser`，发 `sig_saved()` |
+| `UserAddDlg` | `QWidget` | `.../Manage/UserMgrPage/AddUser/UserAddDlg.*` | 用户新增 / 修改**共用**表单：`setUser(nullptr)` 新增（昵称/密码必填，**账号整行隐藏**，由 Service 生成 12 位随机号），`setUser(用户)` 修改（账号只读展示、密码禁用）；角色下拉 = `role` 表三档内置角色（普通用户 / 超级管理员 / 教职员工，`itemData` 存角色名，编辑自定义角色时追加一项原样保留）；按态走 `insertUser` / `updateUser`（内部同事务写 `role_user`），发 `sig_saved()` |
 | `MenuMgrPage` | `QWidget` | `.../Manage/MenuMgrPage/MenuMgrPage.*` | 菜单树查询、增删改入口、批量删除（只允许勾选叶子）、展开/收起 |
 | `MenuAddDlg` | `QWidget` | `.../Manage/MenuMgrPage/AddMenu/MenuAddDlg.*` | 菜单新增 / 修改**共用**表单：`setMenus(树/父菜单)` 新增、`setEditMenu(菜单)` 修改（ID 与上级菜单锁定）；按态走 `insertMenu` / `updateMenu`，发 `sig_saved()` |
 | `Replenishing` | `QWidget` | `.../Replenishing/Replenishing.*` | 金额选择，弹 `PayDlg` |
@@ -332,7 +332,7 @@ HdyStudentManager/
 | `DeptDao` | `Singleton<DeptDao>` | `Dao/DeptDao.*` | `dept` 表全部 SQL：全量查询 / 按 ID / 按名 / 段内 `NextFreeId` / 插入 / 修改 / 批量伪删除（同事务） |
 | `RoleDao` | `Singleton<RoleDao>` | `Dao/RoleDao.*` | 角色表 SQL；表名 `` `role` `` 是 MySQL 关键字，手写参数化 SQL（不走 `SqlBuilder`）。`role_menu` 接口保留为兼容委托 |
 | `RoleMenuDao` | `Singleton<RoleMenuDao>` | `Dao/RoleMenuDao.*` | `role_menu` 关联表；`insertRoleWithMenus()` 在同一事务内写 `role` + `role_menu`，`replacePairs()` 覆盖写授权 |
-| `RoleUserDao` | `Singleton<RoleUserDao>` | `Dao/RoleUserDao.*` | `role_user` 关联表；`assignUsersToRole()` 只接收 toAdd / toRemove 差异集合，在同一事务内更新 `role_user` 与 `Taoist_temple_user.remark`，写入前先删用户旧绑定保证单角色；两集合都空时不发 SQL |
+| `RoleUserDao` | `Singleton<RoleUserDao>` | `Dao/RoleUserDao.*` | `role_user` 关联表；`assignUsersToRole()` 只接收 toAdd / toRemove 差异集合，在同一事务内更新 `role_user` 与 `Taoist_temple_user.remark`，写入前先删用户旧绑定保证单角色；两集合都空时不发 SQL。另有 `insertUserWithRole()` / `updateUserWithRole()` / `registerUserWithRole()` 三个组合写入口（user 表 + `role_user` 同事务），统一走 `bindRoleOfUserInTx()`：角色名回 `role` 表查 `role_id`，空角色名 = 普通用户 |
 | `getConnection()` | 自由函数 | `Dao/SqlConnection.hpp` | 创建/复用 `QMYSQL` 连接，各 Dao 方法默认实参 |
 | `orm::mysql::user::from` / `menu::from` / `role::from` / `dept::from` | 自由函数 | `Dao/DatabaseMap.*` | `QSqlQuery` 行 → `User` / `Menu` / `Role` / `Dept`（性别中文 ↔ qint8、`DATE` → `yyyy-MM-dd` 等转换） |
 | `SqlConditions<Derived>` / `SqlSelectBuilder` / `SqlUpdateBuilder` / `SqlDeleteBuilder` / `SqlInsertBuilder` | CRTP 基类 | `Dao/SqlBuilder.hpp` | 参数化 SQL 构建：`whereEq / whereLike / whereLikeAny / whereBetween / orderBy / limit / offset / count()`，标识符白名单校验 |
@@ -560,11 +560,18 @@ RoleMgrPage 构造 → 复用 UserMgrPage 的四段式布局 + CheckBoxDelegate
  → 点确定立即 close() 弹窗；线程池 UserService::insertUser / updateUser
    ← 超管兜底；账号为空则 CaptchaMaker::RandomAccount() 生成 12 位数字并查重重试；
      昵称/手机号唯一 + 格式校验
- → UserDao::insert_user / update_user   ← 全字段写入；空手机号/生日写 NULL
+   ← resolveRoleName：下拉给的角色名回 `role` 表核对（必须存在且 user_state <> 0），
+     返回库里的 role_name 写回 remark；空串 = 普通用户（落库写 NULL）
+ → RoleUserDao::insertUserWithRole / updateUserWithRole   ← 同一事务，两张表一起写
+   ├─ UserDao::insert_user / update_user   ← 全字段写入；空手机号/生日写 NULL；
+   │                                          insert_user 用 lastInsertId 回填 user->id
+   └─ bindRoleOfUserInTx(user->id, roleName) ← 角色名查 role_id，先删该用户旧绑定再插新绑定
  → done 回 GUI 线程弹通知（新增时提示里带生成的登录账号）→ sig_saved() → 重新查页刷新
 ```
 
-> 登录页 `register_user` 是「昵称当参数、随机生成 12 位账号」的自助注册；管理端 `insertUser` 也是同一套账号生成规则（`userName` 留空即生成），只是多带了角色与状态。**两个入口都不让人填账号**，避免自造账号、账号重名、账号带敏感词。账号唯一性在 `insertUser` 里直接查 Dao 重试 —— `UserService::searchUser_name` 带有「必须 12 位」的登录页约束，不能拿来做生成后的校验。批量导入同理：模板没有账号列。
+> **用户 ↔ 角色必须两表同写**：`Taoist_temple_user.remark` 存角色名，是「能不能写」的唯一依据（`ContextHolder::isSuperAdmin/isTeacherRole` 只看它）；`role_user` 存 `role_id`，是「属于哪个角色」的归属，`MenuDao::GetMenuListByUserId` 会拿它兜底认 admin/teacher。只写 remark 不写 role_user，用户列表里看着是管理员、角色管理的「分配用户」里却找不到他；只写 role_user 不改 remark，又拿不到任何写权限。所以新增/修改用户、自助注册、角色分配、删除角色这五条路径全部在**同一事务**里成对更新。角色名到 `role_id` 一律回 `role` 表查（`RoleDao::search_by_name`），不在代码里写死 1/2/3 —— `role_id` 是自增的，写死迟早错位。
+
+> 登录页 `register_user` 是「昵称当参数、随机生成 12 位账号」的自助注册；管理端 `insertUser` 也是同一套账号生成规则（`userName` 留空即生成），只是多带了角色与状态。**两个入口都不让人填账号**，避免自造账号、账号重名、账号带敏感词。账号唯一性在 `insertUser` 里直接查 Dao 重试 —— `UserService::search_user` 相关接口带有「必须 12 位」的登录页约束，不能拿来做生成后的校验。批量导入同理：模板没有账号列。自助注册走 `RoleUserDao::registerUserWithRole()`，`user` 与 `role_user(普通用户)` 同事务落库，不留下「有用户、无角色绑定」的残缺数据。
 
 **③ 写操作与权限（以删除用户为例）**
 
@@ -650,7 +657,7 @@ UserMgrPage 操作列 ButtonDelegate::clicked(index, 2)
 - **只有 `define` / `remove` 允许悬停变色**。除此之外的按钮——工具栏图标按钮、上传弹窗的「本地文件」、窗口最小化/关闭、队列删除——**不要**加 `:hover` 变色，需要按下反馈就写 `:pressed`。之前 `#bg QPushButton:hover` 这类「整片按钮」通配规则已经全部摘掉，别再写回来。
 - **样式分层**：`style.css` **只放全局样式**（`QTreeView` / `QToolTip` / `QMessageBox` / `#define` / `#remove` / 勾选框指示器）；凡是只有某一个界面用的样式——充值金额按钮、上传弹窗整块——**一律写回该界面的 `.ui` 顶层 `styleSheet`**，不往全局表里塞。
 - **改完 `.ui` 要全量重生成**：uic 重新产出 `ui_*.h` 后 ninja 常回 `no work to do`，obj 里还是旧 QSS，界面看不到改动。可靠做法是删掉 `HdyStudentManager_autogen` 与全部 `*.obj` 后再 build（全量 57 步），并核对 `.ui` 数 == `ui_*.h` 数、每个 obj 时间 ≥ 对应 ui 头。
-- **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `"教职员工"` / `admin` / `common` / `teacher` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。三档角色：`common` 普通用户、`admin` 超级管理员（读写全量）、`teacher` 教职员工（**可读全部菜单但无任何写权限**，靠 `role.role_key` 标识，不需要在 `Function_menu.perms` 里加 teacher）。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部非 admin 菜单，**不再依赖 `role_menu` 逐项命中**；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）仅 admin / teacher 可见。`role_user` 用于识别绑定了 admin / teacher 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单，勾选范围统一取 `GetAssignableMenuList(roleKey)`（admin / teacher 全勾，common 只勾 10 项非 admin）；不可查看的项灰色且不可勾选。权限标识与菜单权限字符都改成 `QComboBox`（`Common/Widgets/PermissionCombo.hpp`，data 才是写库值），角色下拉切换会立刻重算整棵树的勾选，旁边 `help.svg` 问号图标悬停提示「common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限」。保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 现有：common 角色 10 项、admin 角色 15 项；teacher 角色由超管在角色管理里新增，勾选全部 15 项后随 `role` 一起在一个事务里落库。
+- **权限**：所有「当前登录用户」判定收口到 `ContextHolder` 静态 API，`"超级管理员"` / `"教职员工"` / `admin` / `common` / `teacher` 字面量只在 `ContextHolder.cpp` 出现一次；`getSelf()` 只用于读写具体字段。三档角色：`common` 普通用户、`admin` 超级管理员（读写全量）、`teacher` 教职员工（**可读全部菜单但无任何写权限**，靠 `role.role_key` 标识，不需要在 `Function_menu.perms` 里加 teacher）。导航级过滤在 `MenuDao::GetMenuListByUserId()`：`menu == nullptr` 返回该用户可见的完整平铺列表，非 nullptr 只取其直接子菜单；`userId` 支持数字 id 或账号。普通用户按 `Function_menu.perms` 直接放行全部非 admin 菜单，**不再依赖 `role_menu` 逐项命中**；`perms=admin` 的菜单及其整棵子树（角色管理 52 / 系统管理 53 / 日志管理 54 + 登录日志 251 / 操作日志 252）仅 admin / teacher 可见。`role_user` 用于识别绑定了 admin / teacher 角色的用户。角色新增/修改弹窗的可读列表是 `QTreeView` 菜单树，**列出全部菜单**，勾选项表示当前角色能否查看该菜单，勾选范围统一取 `GetAssignableMenuList(roleKey)`（admin / teacher 全勾，common 只勾 10 项非 admin）；不可查看的项灰色且不可勾选。权限标识与菜单权限字符都改成 `QComboBox`（`Common/Widgets/PermissionCombo.hpp`，data 才是写库值），角色下拉切换会立刻重算整棵树的勾选，旁边 `help.svg` 问号图标悬停提示「common可以读取部分菜单，teacher可以读取所有菜单，admin拥有所有权限」。保存时事务覆盖写 `role_menu`，Service 层按 perms 二次校验。线上 `role_menu` 现有：common 角色 10 项、admin 角色 15 项；teacher 角色由超管在角色管理里新增，勾选全部 15 项后随 `role` 一起在一个事务里落库。**用户新增/修改弹窗的角色下拉就是这三档**（普通用户 / 超级管理员 / 教职员工，对应 `role.role_id` 1/2/3），选中值以角色名写进 `user.remark` 并以角色名回查 `role` 表拿 `role_id` 写 `role_user` —— 两个字段是同一份权限数据的两种表示，必须成对更新（详见「⑤ 管理端新增用户链路」下的说明）。
 - **新增查重只读内存**：角色页从 `RoleMgrPage::m_pageCache`（翻过的页 + 当前表格行）收 `角色名称 / 权限标识` 集合，菜单页额外保存一份全量菜单树 `MenuMgrPage::m_allMenus`（树形展示无分页器），递归收 `菜单名称` 集合；两个集合分别通过 `RoleAddDlg::setExistingKeys()` / `MenuAddDlg::setExistingNames()` 传给弹窗，在**字段校验后、警告确认前**拦截重复，不为此查数据库。修改态不查重（排除自己）。Service 层原有的唯一性校验保留作绕过界面时的兜底。
 - **搜索/过滤优先走内存**：凡是内存里已有全量数据的（菜单页 `m_allMenus`、角色分配弹窗的源 `m_model`、各页 `m_pageCache`），搜索框 / 筛选下拉 / 查重一律纯内存过滤，不发 query。`MenuMgrPage` 只在进入页面与增删改成功后用 `reloadAllMenus()` 查库刷新全量树；搜索回车和下拉切换调 `on_searchBtn_clicked()` 做内存过滤，复刻 `MenuService::SearchMenu` 的「命中项 + 补祖先」语义（用 `Menu` 浅拷贝承载过滤后的 children，不污染 `m_allMenus`）。`AssignRole` 用 `QSortFilterProxyModel` 过滤视图，隐藏行的勾选状态仍在源 model，差异提交不受影响。
 - **删除用户 = 伪删除**：`UserDao::delete_user_by_id()` 是 `UPDATE ... SET user_state = 0`，整行保留；注销 `unsubscribe_user(id, password, con)` 用一条

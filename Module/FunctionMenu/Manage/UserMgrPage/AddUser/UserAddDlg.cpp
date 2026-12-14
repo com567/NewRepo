@@ -18,6 +18,15 @@ UserAddDlg::UserAddDlg(QWidget* parent)
 	// 顶层是自定义 QWidget 子类，样式表背景默认不生效；
 	// 白底写在 .ui 里的 plain QWidget「bg」上，这里只开属性开关。
 	setAttribute(Qt::WA_StyledBackground);
+	/*
+	 * 角色下拉固定三项内置角色（顺序与 .ui 一致）：
+	 * 普通用户 / 超级管理员 / 教职员工，对应 role 表的 common / admin / teacher。
+	 * itemData 存的是 user.remark 的口径（角色名，普通用户为空串），
+	 * 写库时直接读 itemData，不按下标硬编码 —— 以后加角色才不会错位。
+	 */
+	ui->roleBox->setItemData(0, QString());
+	ui->roleBox->setItemData(1, ContextHolder::superAdminRole());
+	ui->roleBox->setItemData(2, ContextHolder::teacherRole());
 	ui->birthEdit->setMinimumDate(QDate(1900, 1, 1));
 	ui->birthEdit->setSpecialValueText(QStringLiteral("未设置"));
 	ui->birthEdit->setCalendarPopup(true);
@@ -65,6 +74,10 @@ void UserAddDlg::setUser(const std::shared_ptr<User>& user)
 
 	ui->nickEdit->clear();
 	ui->genderBox->setCurrentIndex(0);
+	// 清掉上一次编辑时追加的自定义角色项，回到固定的三项内置角色
+	while (ui->roleBox->count() > 3) {
+		ui->roleBox->removeItem(3);
+	}
 	ui->roleBox->setCurrentIndex(0);
 	ui->stateNormal->setChecked(true);
 	ui->stateDisabled->setChecked(false);
@@ -81,7 +94,19 @@ void UserAddDlg::setUser(const std::shared_ptr<User>& user)
 	ui->accountEdit->setText(m_user->userName);
 	ui->nickEdit->setText(m_user->nickName);
 	ui->genderBox->setCurrentIndex(qBound(0, static_cast<int>(m_user->gender), 2));
-	ui->roleBox->setCurrentIndex(ContextHolder::isSuperAdminRole(m_user->remark) ? 1 : 0);
+	// remark 存角色名：空串 = 普通用户；内置三项按名称反查，
+	// 自定义角色（角色管理里新建的）追加一项原样保留，保存时不会被静默降级
+	const QString remark = m_user->remark.trimmed();
+	if (remark.isEmpty()) {
+		ui->roleBox->setCurrentIndex(0);
+	} else {
+		int roleIndex = ui->roleBox->findData(remark);
+		if (roleIndex < 0) {
+			ui->roleBox->addItem(remark, remark);
+			roleIndex = ui->roleBox->count() - 1;
+		}
+		ui->roleBox->setCurrentIndex(roleIndex);
+	}
 	ui->stateNormal->setChecked(m_user->user_state == 1);
 	ui->stateDisabled->setChecked(m_user->user_state != 1);
 	ui->phoneEdit->setText(m_user->phoneNumber);
@@ -117,8 +142,9 @@ void UserAddDlg::on_define_clicked()
 		? QString()
 		: ui->birthEdit->date().toString(QStringLiteral("yyyy-MM-dd"));
 	user->phoneNumber = ui->phoneEdit->text().trimmed();
-	// 「超级管理员」字面量只在 ContextHolder 里，这里别自己写
-	user->remark = ui->roleBox->currentIndex() == 1 ? ContextHolder::superAdminRole() : QString();
+	// 角色取下拉项的 itemData（= user.remark 口径的角色名，普通用户为空串），
+	// 不按下标硬编码；Service 会再回 role 表核对一次「存在且启用」
+	user->remark = ui->roleBox->currentData().toString();
 	user->user_state = ui->stateNormal->isChecked() ? 1 : 0;
 
 	if (user->nickName.isEmpty() || (create && user->password.isEmpty())) {

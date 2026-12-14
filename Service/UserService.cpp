@@ -5,6 +5,8 @@
 #include "Common/Redis/RedisCache.h"
 #include "Common/Utils/CaptchaMaker.h"
 #include "ContextHolder.h"
+#include "Dao/RoleDao.h"
+#include "Dao/RoleUserDao.h"
 #include <QDateTime>
 #include <QFile>
 #include <QJsonDocument>
@@ -22,6 +24,31 @@ UserService::UserService()
 UserService::~UserService()
 {
 }
+
+namespace {
+
+/*
+ * 角色名规范化 + 校验：user.remark 存角色名、role_user 存 role_id，
+ * 两张表必须指向同一行 role 记录，所以角色名一律回 role 表核对。
+ * 返回库里真实的 role_name（写回 remark 保证逐字一致），空串表示普通用户（remark 写 NULL）。
+ */
+QString resolveRoleName(const QString& remark)
+{
+	const QString input = remark.trimmed();
+	if (input.isEmpty()) {
+		return QString();
+	}
+	auto role = RoleDao::instance()->search_by_name(input);
+	if (!role || role->role_id <= 0) {
+		throw std::runtime_error(QStringLiteral("角色「%1」不存在，请先在角色管理里创建").arg(input).toStdString());
+	}
+	if (role->user_state == 0) {
+		throw std::runtime_error(QStringLiteral("角色「%1」已停用，无法分配").arg(input).toStdString());
+	}
+	return role->role_name;
+}
+
+}   // namespace
 
 int UserService::maxCount()
 {
@@ -102,7 +129,11 @@ bool UserService::insertUser(const std::shared_ptr<User>& user)
 	const auto self = ContextHolder::instance()->getSelf();
 	user->creator = self ? (self->nickName.isEmpty() ? self->userName : self->nickName)
 		: QString();
-	const bool ok = userService->insert_user(user);
+	// 角色必须是 role 表里真实存在且启用的行：remark 与 role_user 由同一份数据决定
+	const QString roleName = resolveRoleName(user->remark);
+	user->remark = roleName;   // 规范化：库里 remark 必须与 role.role_name 逐字一致
+	// user 表与 role_user 同事务写入，避免「remark 说是管理员、绑定表里却没有他」
+	const bool ok = RoleUserDao::instance()->insertUserWithRole(user, roleName);
 	if (ok) RedisCache::instance()->invalidateUsers();
 	return ok;
 }
@@ -139,7 +170,10 @@ bool UserService::updateUser(const std::shared_ptr<User>& user)
 			throw std::runtime_error("手机号已被其他用户绑定");
 		}
 	}
-	const bool ok = userService->update_user(user);
+	// 角色可能被改过：先核对 role 表，再随 user 表一起写 role_user（同一事务）
+	const QString roleName = resolveRoleName(user->remark);
+	user->remark = roleName;
+	const bool ok = RoleUserDao::instance()->updateUserWithRole(user, roleName);
 	if (ok) RedisCache::instance()->invalidateUsers();
 	return ok;
 }
@@ -238,7 +272,8 @@ bool UserService::register_user(const QString& account, const QString& password 
 	if (account.size() == 0 || account.size() > 36)return false;
 	// 登录页传进来的 account 就是昵称（账号由 CaptchaMaker 随机生成），昵称走同一套约束
 	if (SensitiveWords::contains(account))return false;
-	const bool ok = userService->register_user(account, password);
+	// 注册也要落 role_user（普通用户），否则该用户只有 remark 没绑定，权限系统表里是残缺的
+	const bool ok = RoleUserDao::instance()->registerUserWithRole(account, password);
 	if (ok) RedisCache::instance()->invalidateUsers();
 	return ok;
 }

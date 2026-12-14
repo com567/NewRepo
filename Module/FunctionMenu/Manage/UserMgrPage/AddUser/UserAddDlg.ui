@@ -276,6 +276,11 @@
              <string>超级管理员</string>
             </property>
            </item>
+           <item>
+            <property name="text">
+             <string>教职员工</string>
+            </property>
+           </item>
           </widget>
          </item>
          <item>

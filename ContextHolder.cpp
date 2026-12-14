@@ -49,6 +49,11 @@ bool ContextHolder::isSuperAdminRoleKey(const QString& roleKey)
 	return roleKey == superAdminRoleKey();
 }
 
+QString ContextHolder::normalRole()
+{
+	return QStringLiteral("普通用户");
+}
+
 QString ContextHolder::normalRoleKey()
 {
 	return QStringLiteral("common");

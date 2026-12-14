@@ -1,4 +1,6 @@
 #include "RoleUserDao.h"
+#include "ContextHolder.h"
+#include "Dao/RoleDao.h"
 #include "Dao/UserDao.h"
 
 #include <QDebug>
@@ -145,6 +147,153 @@ bool RoleUserDao::assignUsersToRole(qint32 roleId, const QSet<qint32>& toAdd,
 
 	if (!db.commit()) {
 		qDebug() << "RoleUserDao::assignUsersToRole commit failed:" << db.lastError().text();
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
+bool RoleUserDao::bindRoleOfUserInTx(qint32 userId, const QString& roleName, const QSqlDatabase& con)
+{
+	if (userId <= 0) {
+		return false;
+	}
+	/*
+	 * remark 存的是角色名，role_user 存的是 role_id：两者由同一份 role 表决定，
+	 * 所以角色名一律回表查 id，业务层不许写死 1/2/3（role_id 是自增的，早晚错位）。
+	 * 空角色名 = 普通用户，与 user.remark 写 NULL 的口径一致。
+	 */
+	const QString name = roleName.trimmed().isEmpty()
+		? ContextHolder::normalRole()
+		: roleName.trimmed();
+	auto role = RoleDao::instance()->search_by_name(name, con);
+	if (!role || role->role_id <= 0) {
+		// 兜底角色缺失时不阻断主流程（remark 为空本身就等于普通用户），
+		// 但特权角色查不到必须失败，否则「说是管理员、其实没有任何菜单」更糟。
+		if (name == ContextHolder::normalRole()) {
+			qDebug() << "RoleUserDao::bindRoleOfUserInTx 默认角色缺失，跳过绑定：" << name;
+			return true;
+		}
+		qDebug() << "RoleUserDao::bindRoleOfUserInTx role not found:" << name;
+		return false;
+	}
+	// 停用角色不再分配：MenuDao 只认 user_state <> 0 的角色，绑了也进不了任何菜单
+	if (role->user_state == 0) {
+		qDebug() << "RoleUserDao::bindRoleOfUserInTx role disabled:" << name;
+		return false;
+	}
+
+	// 单角色：先删该用户全部旧绑定再插新绑定，与 assignUsersToRole 同一口径
+	if (!deletePairsOfUser(userId, con)) {
+		return false;
+	}
+	return insertPair(role->role_id, userId, con);
+}
+
+bool RoleUserDao::insertUserWithRole(const std::shared_ptr<User>& user, const QString& roleName,
+	const QSqlDatabase& con)
+{
+	if (!user) {
+		return false;
+	}
+
+	// 两表要么一起成功要么一起回滚，整条链路共用同一条连接上的同一个事务
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "RoleUserDao::insertUserWithRole transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 写 user 表；insert_user 内部回填自增 id
+	auto* userDao = UserDao::instance();
+	if (!userDao || !userDao->insert_user(user, db)) {
+		db.rollback();
+		return false;
+	}
+	if (user->id <= 0) {
+		qDebug() << "RoleUserDao::insertUserWithRole: user id not filled, rollback";
+		db.rollback();
+		return false;
+	}
+
+	// 2) 按 remark 查 role 表拿 role_id，写 role_user
+	if (!bindRoleOfUserInTx(user->id, roleName, db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		qDebug() << "RoleUserDao::insertUserWithRole commit failed:" << db.lastError().text();
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
+bool RoleUserDao::updateUserWithRole(const std::shared_ptr<User>& user, const QString& roleName,
+	const QSqlDatabase& con)
+{
+	if (!user || user->id <= 0) {
+		return false;
+	}
+
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "RoleUserDao::updateUserWithRole transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 更新 user 表（remark 也在这一条里改）
+	auto* userDao = UserDao::instance();
+	if (!userDao || !userDao->update_user(user, db)) {
+		db.rollback();
+		return false;
+	}
+
+	// 2) 角色可能被改过：role_user 必须跟着换，否则 remark 与绑定表说不一致
+	if (!bindRoleOfUserInTx(user->id, roleName, db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		qDebug() << "RoleUserDao::updateUserWithRole commit failed:" << db.lastError().text();
+		db.rollback();
+		return false;
+	}
+	return true;
+}
+
+bool RoleUserDao::registerUserWithRole(const QString& account, const QString& password,
+	const QSqlDatabase& con)
+{
+	QSqlDatabase db = con;
+	if (!db.transaction()) {
+		qDebug() << "RoleUserDao::registerUserWithRole transaction failed:" << db.lastError().text();
+		return false;
+	}
+
+	// 1) 写 user 表（账号随机生成，id 回填到 newId）
+	qint32 newId = 0;
+	auto* userDao = UserDao::instance();
+	if (!userDao || !userDao->register_user(account, password, db, &newId)) {
+		db.rollback();
+		return false;
+	}
+	if (newId <= 0) {
+		qDebug() << "RoleUserDao::registerUserWithRole: user id not filled, rollback";
+		db.rollback();
+		return false;
+	}
+
+	// 2) 自注册一律落到普通用户，role_user 与 user.remark(NULL) 保持一致
+	if (!bindRoleOfUserInTx(newId, QString(), db)) {
+		db.rollback();
+		return false;
+	}
+
+	if (!db.commit()) {
+		qDebug() << "RoleUserDao::registerUserWithRole commit failed:" << db.lastError().text();
 		db.rollback();
 		return false;
 	}

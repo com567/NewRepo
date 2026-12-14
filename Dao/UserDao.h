@@ -40,12 +40,16 @@ public:
 	std::shared_ptr<User> searchNick_name(const QString& phone, const QSqlDatabase& con = getConnection());
 	std::shared_ptr<User> searchPhone(const QString& phone, const QSqlDatabase& con = getConnection());
 
-	// 管理端新增/编辑：id 自增，字段校验由 Service 负责
+	// 管理端新增/编辑：id 自增，字段校验由 Service 负责。
+	// insert_user 成功后会把握到的自增 id 回填到 user->id（同事务写 role_user 必须用它）
 	bool insert_user(const std::shared_ptr<User>& user, const QSqlDatabase& con = getConnection());
 	bool update_user(const std::shared_ptr<User>& user, const QSqlDatabase& con = getConnection());
 	bool is_admin(qint32 id, const QSqlDatabase& con = getConnection());
 
-	bool register_user(const QString& account, const QString& password, const QSqlDatabase& con = getConnection());
+	// 自注册（登录页）：账号由 CaptchaMaker 随机生成，account 传的是昵称。
+	// newId 非空时回填自增 id，供调用方在同一事务里绑默认角色（role_user）。
+	bool register_user(const QString& account, const QString& password, const QSqlDatabase& con = getConnection(),
+		qint32* newId = nullptr);
 	bool modify_password(const QString& account, const QString& new_password, const QSqlDatabase& con = getConnection());
 	bool modify_nickName(qint32 id, const QString& nick_name, const QSqlDatabase& con = getConnection());
 	bool modify_avatar(qint32 id, const QString& avatar, const QSqlDatabase& con = getConnection());

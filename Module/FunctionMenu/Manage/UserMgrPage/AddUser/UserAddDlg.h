@@ -16,8 +16,10 @@ QT_END_NAMESPACE
  *   .ui 里一层 plain QWidget「bg」承载白底样式，字段按行排布，按钮 define / remove。
  *   setUser(nullptr)  → 新增态：昵称、密码必填；账号整行隐藏（由 Service 生成 12 位随机号）
  *   setUser(已有用户) → 修改态：账号只读展示、密码框禁用（改密码走个人中心流程）
- * 保存按态走 UserService::insertUser / updateUser；id / creation_time / creator /
- * online_time / is_unsubscribe 这些系统字段由 Service / Dao 统一填，界面不碰。
+ * 角色下拉对应 role 表的三档内置角色：普通用户(common) / 超级管理员(admin) / 教职员工(teacher)，
+ * itemData 存角色名（= user.remark 口径），保存时由 UserService 回 role 表核对存在且启用，
+ * 再与 user 表同事务写 role_user（remark 是权限来源，role_user 是归属，两张表不能各写各的）。
+ * id / creation_time / creator / online_time / is_unsubscribe 这些系统字段由 Service / Dao 统一填，界面不碰。
  */
 class UserAddDlg : public QWidget
 {
